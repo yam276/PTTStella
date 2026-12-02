@@ -330,6 +330,52 @@ impl ArticleView {
         (!self.free_scroll.get() && viewport >= f64::from(layout.row))
             .then(|| flow.whole_rows(self.position(flow), viewport))
     }
+    /// Article rows and pinned footer this view shows now, for the screen PNG.
+    /// Complete text rows only; a viewport inside an image falls back to the
+    /// rows it touches. `None` unless web reading shows `paint` itself.
+    pub fn screen_rows(&self, paint: &Paint) -> Option<(Range<usize>, pttstella::screen::Frame)> {
+        let ui = self.ui.upgrade()?;
+        if self.closed.get() || !ui.get_article_active() {
+            return None;
+        }
+        let source = self.source.borrow();
+        if (
+            source.generation,
+            source.frame.revision,
+            source.presentation,
+        ) != (paint.generation, paint.frame.revision, paint.presentation)
+        {
+            return None;
+        }
+        let layout = self.layout.get()?;
+        let flow = self.flow()?;
+        let top = self.position(&flow);
+        let viewport = f64::from(layout.body_height * layout.dpi);
+        let mut rows = flow.whole_rows(top, viewport);
+        if rows.is_empty() {
+            rows = flow.visible(top, viewport, 0);
+        }
+        let end = rows
+            .end
+            .min(rows.start + pttstella::export::ROWS - 1)
+            .min(paint.frame.rows.saturating_sub(1));
+        if rows.start >= end {
+            return None;
+        }
+        let reading = self.reading.borrow();
+        let display = footer::display(
+            &reading,
+            &flow,
+            layout.row,
+            top,
+            top + viewport,
+            self.whole_rows(&flow, layout),
+        );
+        Some((
+            rows.start..end,
+            footer::frame(&source.frame, &reading, display),
+        ))
+    }
     /// Numeric text anchor for the original uniform-row conformance workload.
     fn row_anchor(&self) -> f64 {
         let a = self.anchor.get();

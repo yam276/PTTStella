@@ -262,16 +262,27 @@ pub fn start(
             require((w, h) == (960, 24), "history PNG dimensions differ")?;
             verification::check_dual_backgrounds(&rgba, 6)?;
             verification::capture(&ui, &directory, "selection.png")?;
-            // Whole-page exports are source 24 rows and survive a selection clear.
+            // Whole-screen exports follow the web view, not the station's last
+            // page: complete rows in view plus the pinned footer. They survive
+            // a selection clear.
+            let line = |frame: &pttstella::screen::Frame, row| {
+                pttstella::selection::extract(frame, &pttstella::selection::Selection::Line { row })
+                    .map(|s| s.text.trim_end().to_owned())
+            };
+            let article = owner
+                .core
+                .borrow()
+                .last_displayed()
+                .map(|paint| paint.frame.clone())
+                .ok_or("article paint missing")?;
             let (frame, rows, full, phase) = output.prepare_export(&ui, false)?;
-            let text = pttstella::selection::extract(
-                &frame,
-                &pttstella::selection::Selection::Line { row: 0 },
-            )?
-            .text;
             require(
-                rows == (0..24) && text.trim_end() == "Full article synthetic line 0023",
-                "whole-page export used history rather than the current source",
+                rows.start == 0
+                    && (3..=24).contains(&rows.end)
+                    && line(&frame, 0)? == line(&article, 0)?
+                    && line(&frame, rows.end - 2)? == line(&article, rows.end - 2)?
+                    && line(&frame, rows.end - 1)?.contains("瀏覽"),
+                "whole-screen export did not follow the top of the web view",
             )?;
             ui.invoke_clear_selection();
             output::check_output(&full, &connection.updates.borrow(), phase)?;
@@ -284,10 +295,45 @@ pub fn start(
                 false,
             )
             .await?;
+            let (w, h, _) = pixels(&directory.join("source-page.png"))?;
             require(
-                pixels(&directory.join("source-page.png"))?.0 == 960,
-                "source PNG width differs",
+                (w, h) == (960, 24 * rows.end as u32),
+                "screen PNG size differs from the rows in view",
             )?;
+            // Scrolled to the end, the same entry exports the last article
+            // rows instead of the rows that were in view at the top.
+            let native = owner
+                .view
+                .borrow()
+                .clone()
+                .ok_or("web reading view missing")?;
+            native.navigate(pttstella::navigation::Intent::Last);
+            let last = article.rows - 2;
+            wait(
+                || {
+                    output
+                        .prepare_export(&ui, false)
+                        .is_ok_and(|(frame, rows, _, _)| {
+                            rows.end >= 3
+                                && line(&frame, rows.end - 2).ok() == line(&article, last).ok()
+                                && line(&frame, 0).ok() != line(&article, 0).ok()
+                        })
+                },
+                "whole-screen export did not follow the scrolled web view",
+            )
+            .await?;
+            native.navigate(pttstella::navigation::Intent::First);
+            wait(
+                || {
+                    output
+                        .prepare_export(&ui, false)
+                        .is_ok_and(|(frame, _, _, _)| {
+                            line(&frame, 0).ok() == line(&article, 0).ok()
+                        })
+                },
+                "web view did not return to the top",
+            )
+            .await?;
             let (_, _, geometry_lease, phase) = output.prepare_export(&ui, false)?;
             let original_geometry = output.geometry(&ui);
             ui.set_zoom(1.25);
