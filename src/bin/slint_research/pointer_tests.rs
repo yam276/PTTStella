@@ -201,7 +201,6 @@ fn article_hit_and_visible_spans_share_odd_pixel_columns_and_pinned_footer() {
         top: 0.,
         body_height: 287.5,
         offset: 6256.25,
-        whole_rows: None,
         flow: std::rc::Rc::new(pttstella::article_flow::Flow::new(837, 25, []).unwrap()),
         line_width: 1000,
         row: 25,
@@ -236,23 +235,6 @@ fn article_hit_and_visible_spans_share_odd_pixel_columns_and_pinned_footer() {
     );
     assert!(geometry.span(&span(100), &frame).is_none());
     assert!(geometry.span(&span(262), &frame).is_none());
-    let SurfaceGeometry::Article(mut discrete) = geometry else {
-        unreachable!();
-    };
-    discrete.whole_rows = Some(251..261);
-    let geometry = SurfaceGeometry::Article(discrete);
-    assert!(geometry.cell((53., 0.), &frame).is_none());
-    assert!(geometry.cell((53., 287.49), &frame).is_none());
-    assert!(geometry.span(&span(250), &frame).is_none());
-    assert!(geometry.span(&span(261), &frame).is_none());
-    assert_eq!(
-        geometry.cell((53., 18.75), &frame),
-        Some(Position { col: 5, row: 251 })
-    );
-    assert_eq!(
-        geometry.cell((53., 287.5), &frame),
-        Some(Position { col: 5, row: 837 })
-    );
 }
 
 #[test]
@@ -266,7 +248,6 @@ fn web_reading_home_and_end_take_the_top_row_and_footer_status_row() {
         top: 0.,
         body_height: 287.5,
         offset: 6256.25,
-        whole_rows: None,
         flow: std::rc::Rc::new(pttstella::article_flow::Flow::new(837, 25, []).unwrap()),
         line_width: 1000,
         row: 25,
@@ -322,7 +303,6 @@ fn web_reading_box_inset_matches_the_terminal_raster_and_its_black_bands() {
         top: 30.,
         body_height: 287.5,
         offset: 6256.25,
-        whole_rows: None,
         flow: std::rc::Rc::new(pttstella::article_flow::Flow::new(837, 25, []).unwrap()),
         line_width: 1000,
         row: 25,
@@ -388,7 +368,6 @@ fn article_image_gaps_reject_cells_and_keep_visible_spans_precise_past_u32_heigh
         top: 0.,
         body_height: 100.,
         offset: flow.top(1) as f64 - 12.,
-        whole_rows: None,
         flow: std::rc::Rc::new(flow),
         line_width: 960,
         row: 24,
@@ -443,7 +422,6 @@ fn blank_sides_of_an_expanded_image_navigate_like_the_rows_beside_them() {
         top: 0.,
         body_height: 100.,
         offset: 0.,
-        whole_rows: None,
         // Row 0, a 48 px image gap at 24..72, then rows 1-3.
         flow: std::rc::Rc::new(pttstella::article_flow::Flow::new(4, 24, [(0, 48)]).unwrap()),
         line_width: 960,

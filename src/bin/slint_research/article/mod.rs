@@ -440,7 +440,6 @@ impl ArticleView {
                 top: l.top * l.dpi,
                 body_height: l.body_height * l.dpi,
                 offset: self.position(&flow),
-                whole_rows: self.whole_rows(&flow, l),
                 flow,
                 line_width: l.width,
                 row: l.row,
@@ -660,10 +659,11 @@ impl ArticleView {
         let cached = self.row_cache.borrow();
         let top = self.position(&flow);
         let whole_rows = self.whole_rows(&flow, layout);
+        // Paging aligns to complete rows, but a row the body only partly
+        // shows is still drawn, so an image gap never leaves a black band.
         let tiles = key
             .rows
             .clone()
-            .filter(|row| whole_rows.as_ref().is_none_or(|rows| rows.contains(row)))
             .map(|row| {
                 let image = cached
                     .get(&row)
