@@ -13,6 +13,35 @@ use std::{
     time::Duration,
 };
 
+/// Probe windows stay small so the person can keep using the desktop.
+/// Verifiers derive coordinates from the live layout, never from this size.
+const WINDOW: (f32, f32) = (720., 540.);
+
+/// Move the probe window to the bottom-right corner of its monitor once the
+/// native window exists, retrying briefly while it is still being created.
+fn park_in_corner(weak: slint::Weak<TerminalWindow>, attempts: u32) {
+    use slint::winit_030::{WinitWindowAccessor, winit::dpi::PhysicalPosition};
+    let Some(ui) = weak.upgrade() else { return };
+    let parked = ui
+        .window()
+        .with_winit_window(|window| {
+            let monitor = window.current_monitor()?;
+            let (origin, area, outer) = (monitor.position(), monitor.size(), window.outer_size());
+            window.set_outer_position(PhysicalPosition::new(
+                origin.x + area.width.saturating_sub(outer.width) as i32,
+                origin.y + area.height.saturating_sub(outer.height) as i32,
+            ));
+            Some(())
+        })
+        .flatten()
+        .is_some();
+    if !parked && attempts > 0 {
+        slint::Timer::single_shot(Duration::from_millis(50), move || {
+            park_in_corner(weak, attempts - 1);
+        });
+    }
+}
+
 /// Installed only for verifiers that drive focus and input via Slint dispatch.
 /// Real redraw, size, and close events still reach the window and normal owners.
 pub struct ToolkitInput;
@@ -89,7 +118,9 @@ impl Verification {
         F: FnOnce(TerminalWindow, PathBuf) -> Fut + 'static,
         Fut: Future<Output = Result<(), String>> + 'static,
     {
-        ui.window().set_size(slint::LogicalSize::new(1100., 960.));
+        ui.window()
+            .set_size(slint::LogicalSize::new(WINDOW.0, WINDOW.1));
+        park_in_corner(ui.as_weak(), 20);
         let outcome = Rc::new(RefCell::new(None));
         let result = outcome.clone();
         let weak = ui.as_weak();

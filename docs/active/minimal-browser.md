@@ -1,5 +1,13 @@
 # PTTStella 最簡 terminal 計畫
 
+## 2026-12-03 合成探針視窗縮小到角落、不搶焦點
+
+使用者回報探針視窗一直跳出、占據大片畫面，少數測試還會搶焦點並切換桌面。原因：所有 verifier 都把視窗設為 1100×960 且不指定位置；媒體情境中的一般、推文、帳號、收藏擷取、設定（search 以外）等 verifier 雖然只用合成前景，卻沒有走工具包輸入模式，視窗以一般 App 啟用，會搶焦點，也會在使用者點別處時收到真實失焦而不穩（前一節的媒體探針失敗即此）。
+
+修正：verifier 視窗改為 720×540，原生視窗建立後移到所在螢幕右下角（建立前每 50 ms 重試，至多 20 次）。媒體情境除了環境變數明確為 `native…`、`PTTSTELLA_SLINT_UPDATES_NATIVE_CHECK` 與原生影片等待／結束案例外，一律使用工具包輸入：macOS Accessory 被動視窗、不啟用、忽略真實焦點與輸入事件。被取代的 `toolkit_settings`／`toolkit_bookmarks` 判斷已移除。原生右鍵選單探針仍需真實視窗。規則寫入 [交付流程](../../CONTRIBUTING.md)。
+
+驗證：bin 單元測試 116 項通過、1 項原有 ignored；Clippy `-D warnings` 與 `cargo fmt --check` 通過。以新尺寸重跑 30 項合成視窗探針（網頁閱讀、文章視窗、右鍵選單與工具列含站端、媒體兩次、行內圖片、推文更新、推文、收藏擷取 current／headerless、設定 search 與 shell），29 項通過；帳號遮罩探針仍以 0.5.0 起既有的「menu did not identify the visible account」失敗。整輪每 0.2 秒記錄最前景 App 共 885 筆，全為使用者原本的前景程式，探針從未成為前景。設定 releases／shutdown、收藏 native 等少用情境未跑。輸出在 `.local/verification/quiet-probes/`。
+
 ## 2026-12-03 點擊後游標不再閃回系統箭頭
 
 使用者回報點擊後滑鼠游標會閃一下原本的系統箭頭，詢問是 Slint 還是我們的問題。結論是我們的：Slint 1.18.1 的 winit 後端只在游標種類改變時才更新，自訂游標雖延後到下一個視窗事件才套用，但不會自己換回預設。閃動來自我們在點擊後的過渡期把游標設回 Rest：送出導覽到站端回應之間（pending navigation／input pending）、新畫面繪製中（frame paint pending），以及站端分段重繪讀成未知畫面的那幾張，都判定為「沒有可點的東西」；另外每張新畫面的清除選取也會丟掉滑鼠位置，游標要等使用者再移動滑鼠才恢復。
