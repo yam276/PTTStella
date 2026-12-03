@@ -287,6 +287,9 @@ export component TerminalWindow inherits Window {
     }
 
     in property <bool> article-active;
+    // An adjacent-article switch keeps the last article on screen, inert,
+    // until the next one is shown; the terminal raster stays behind it.
+    in property <bool> article-held;
     in property <bool> article-station;
     callback article-keyboard-mode(bool);
     in property <[ArticleTile]> article-tiles;
@@ -677,7 +680,7 @@ export component TerminalWindow inherits Window {
                 background: black;
                 clip: true;
                 viewport := Flickable {
-                    visible: !root.article-active;
+                    visible: !root.article-active && !root.article-held;
                     width: parent.width;
                     height: parent.height;
                     content-width: max(self.width, root.raster-width);
@@ -781,7 +784,7 @@ export component TerminalWindow inherits Window {
                         }
                     }
                 article-view := ArticleViewport {
-                    visible: root.article-active;
+                    visible: root.article-active || root.article-held;
                     width: parent.width; height: parent.height;
                     tiles: root.article-tiles; footer: root.article-footer;
                     inline-arrows:root.inline-arrows;inline-pictures:root.inline-pictures;inline-enabled:root.inline-enabled;
@@ -792,7 +795,7 @@ export component TerminalWindow inherits Window {
                     body-height: root.article-body-height; document-height: root.article-document-height;
                     top: root.article-top; scroll-x: root.article-scroll-x;
                     offset-y: root.article-offset-y; offset-x: root.article-offset-x;
-                    blocked: root.article-blocked;
+                    blocked: root.article-blocked || root.article-held;
                     native-input: root.terminal-input;
                     read-only: root.keyboard-read-only;
                     selection: root.selection-rects;

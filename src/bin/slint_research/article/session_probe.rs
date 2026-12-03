@@ -865,8 +865,15 @@ async fn verify_switch(
 ) -> Result<(), String> {
     use pttstella::{navigation::Intent, vim::Key};
 
+    // Web reading must cover the whole switch: the stale terminal raster
+    // behind it (the list the article was opened from) never shows.
+    let switching = std::cell::Cell::new(false);
+    let exposed = std::cell::Cell::new(0usize);
     let settled = |article: char, station_line: usize| {
         verification::foreground(&ui, true);
+        if switching.get() && !ui.get_article_active() && !ui.get_article_held() {
+            exposed.set(exposed.get() + 1);
+        }
         let view = connection.updates.borrow().clone();
         let expected = format!("ARTICLE {article} line {station_line:03}");
         let core = owner.core.borrow();
@@ -972,6 +979,7 @@ async fn verify_switch(
         .set_article_boundary_navigation(true);
     ui.invoke_article_session_updated();
     ready('A', first_line).await?;
+    switching.set(!terminal);
     arrow(false, false)?;
     if terminal {
         ready('B', 1).await?;
@@ -1006,6 +1014,11 @@ async fn verify_switch(
         send(b"\x1b[6~")?;
     }
     ready('C', 23).await?;
+    switching.set(false);
+    require(
+        exposed.get() == 0,
+        "article switch showed the terminal raster between articles",
+    )?;
     require(
         terminal || second_scope < owner.progress().map(|(id, ..)| id),
         "next article reused the old cache",
@@ -1018,7 +1031,7 @@ async fn verify_switch(
     std::fs::write(
         directory.join("article-switch.json"),
         serde_json::to_vec_pretty(&serde_json::json!({
-            "terminal": terminal, "requests": owner.requests.get(),
+            "terminal": terminal, "requests": owner.requests.get(), "exposed_polls": exposed.get(),
             "scopes": [first_scope, second_scope, owner.progress().map(|(id, ..)| id)],
             "final": owner.diagnostics()
         }))

@@ -1,5 +1,13 @@
 # PTTStella 最簡 terminal 計畫
 
+## 2026-12-03 鍵盤翻頁不留黑列、換篇不閃回列表
+
+使用者回報兩件事。一是推文用非滾輪的 PageUp／PageDown 翻頁時，最底下偶爾有一行是黑的。原因：鍵盤翻頁只繪製完整可見的列；展開的圖片或不足 24 列的視窗讓正文底部只放得下半列時，那半列不畫，留下黑帶。修正為所有碰到正文區的列都繪製，滑鼠命中與網址箭頭同樣涵蓋半列；翻頁仍以最後一個完整列銜接，頁尾行範圍與整頁 PNG 仍只算完整列。被取代的 `ArticleGeometry.whole_rows` 已移除。`article-viewport` 探針新增：圖片間隙使底部剩半列時，畫面列須延伸到正文底端；修改前以「keyboard paging left the partial bottom row black」失敗。
+
+二是文章首尾用 ↑／↓ 換篇時會閃一下「出去再進來」。換篇本來就送 PTT 自己的首尾 ↑／↓（站端不在首尾時先 Home／End），沒有送離開再進入的按鍵；閃動來自前端：換篇一開始就清掉文章作用域並收起網頁閱讀畫面，底下的終端畫布還停在開啟文章前的列表，直到新文章畫出。修正：換篇等待期間把上一篇的畫面保留在原位但不能操作（`article-held`），新文章畫出時才一次換掉；換篇失敗、斷線／換連線、送原始輸入、站端停在非文章畫面，或站端已穩定而沒有新畫面時收起。一般取消流程不再收起保留畫面，因為換篇回覆完成後下一輪更新就會走取消路徑。`--probe-article-switch` 新增檢查：A → B → C 的換篇期間，網頁閱讀畫面不可落到終端畫布；修改前以「article switch showed the terminal raster between articles」失敗，`--probe-terminal-switch` 照常通過。
+
+驗證：bin 單元測試 116 項通過、1 項原有 ignored；Clippy `-D warnings`、`cargo fmt --check` 與 docs 通過。改動涵蓋文章畫面共用的繪製、滑鼠命中與換篇流程，因此跑網頁閱讀相關的合成視窗探針，22 項全部通過：article-viewport、article-switch、terminal-switch、back-load，文章輸入／輸出／全文／貼上／尋找（文章與終端）、保活、長文、分段、停滯、終端分頁、右鍵選單、媒體、行內圖片、推文更新（append／mixed-append）、推文與 shell；純終端與帳號遮罩探針未跑。合成探針用工具包事件，不是 OS 鍵盤。輸出在 `.local/verification/paging-fill/`、`.local/verification/article-switch-hold/`（各含修改前失敗紀錄）與 `.local/verification/paging-switch/probes/`。PTT 實站的換篇與推文翻頁尚待使用者確認。
+
 ## 2026-12-02 網頁閱讀整頁 PNG 跟隨目前捲動位置
 
 使用者回報文章內右鍵的第一個「輸出圖片」只會輸出最底下往上一頁，希望輸出當下進度。原因：網頁閱讀的整頁 PNG 一直取站端最後收到的 24 列畫面（長文載完後就是最後一頁），與畫面上捲到的位置無關。

@@ -261,6 +261,7 @@ impl ArticleView {
             }
         });
         ui.set_article_active(true);
+        ui.set_article_held(false);
         owner.resize();
         Ok(owner)
     }
@@ -773,6 +774,7 @@ impl ArticleView {
         self.footer_key.set(None);
         if let Some(ui) = self.ui.upgrade() {
             ui.set_article_active(true);
+            ui.set_article_held(false);
         }
         self.resize();
         false
@@ -790,6 +792,15 @@ impl ArticleView {
         }
     }
     pub fn hide(&self) {
+        self.retire(false);
+    }
+    /// Retire like `hide`, but leave the last pixels on screen and inert while
+    /// an adjacent-article switch waits, so the stale terminal raster behind
+    /// it never flashes between the two articles.
+    pub fn hold(&self) {
+        self.retire(true);
+    }
+    fn retire(&self, hold: bool) {
         self.reply_index.borrow_mut().take();
         self.retire_paint();
         self.footer_key.set(None);
@@ -801,9 +812,12 @@ impl ArticleView {
         self.free_scroll.set(false);
         if let Some(ui) = self.ui.upgrade() {
             ui.set_article_active(false);
-            ui.set_article_tiles(ModelRc::default());
-            ui.set_article_footer(Image::default());
-            ui.set_reply_side_marks(ModelRc::default());
+            ui.set_article_held(hold);
+            if !hold {
+                ui.set_article_tiles(ModelRc::default());
+                ui.set_article_footer(Image::default());
+                ui.set_reply_side_marks(ModelRc::default());
+            }
         }
     }
     /// Superseded source packets stop painting without removing the focused
@@ -831,6 +845,7 @@ impl ArticleView {
         self.painted.take();
         if let Some(ui) = self.ui.upgrade() {
             ui.set_article_active(false);
+            ui.set_article_held(false);
             ui.set_article_tiles(ModelRc::default());
             ui.set_article_footer(Image::default());
         }
