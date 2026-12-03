@@ -1,5 +1,18 @@
 # PTTStella 最簡 terminal 計畫
 
+## 2026-12-03 畫面互換時游標不再閃回系統箭頭
+
+使用者在實站試用 `d5a2ac7` 測試版：輸出圖片、推文翻頁、換篇三項正常，但點擊後游標仍會閃回系統箭頭。上一節只處理了 Rust 判定的游標種類，探針也只檢查這個屬性。實際顯示的游標由 Slint 決定：每次派送滑鼠事件都先重設成預設箭頭，只有滑鼠下方啟用中的觸控區會換成自己的游標。剩下兩個缺口都在終端與網頁閱讀兩個畫面互換時：
+
+- 開文章或返回列表後，被隱藏或停用的那一面收到 has-hover 變成 false，當成滑鼠離開，清掉共用的 hover 位置並停止補送。游標種類因此變回 Rest，下一次移動滑鼠就顯示系統箭頭，直到 Rust 重新判定。
+- 換篇保留網頁閱讀期間，閱讀面的觸控區整個被停用，此時任何滑鼠事件（包括補送）都會得到預設箭頭。
+
+修正：終端面只在網頁閱讀未啟用、也未保留時回報離開；網頁閱讀面只在可見且不在換篇保留時回報離開。換篇保留期間閱讀面維持可命中、沿用原游標，但忽略點擊、雙擊與移動；鍵盤、捲軸與滾輪仍依原本的 blocked 擋下。新增 `article-pointer-hovered` 輸出屬性，供探針確認滑鼠下方的閱讀面是否持有 hover。
+
+探針：`--probe-article-back-load` 在返回列表後，不讓滑鼠離開，檢查補送狀態仍在、游標不為 Rest，且第一次移動不改變游標。`--probe-article-switch` 在換篇前把滑鼠停在正文，保留期間每次輪詢都送一次移動，檢查閱讀面持有 hover 且游標不為 Rest（本輪 12 次）。修改前前者失敗於「surface switch dropped the hover under a stationary pointer: cursor Rest」；只還原閱讀面的啟用條件時，後者連續兩次失敗於「a move during the article switch fell back to the system arrow」。
+
+驗證：bin 單元測試 116 項通過、1 項原有 ignored；Clippy `-D warnings` 與 `cargo fmt --check` 通過。合成視窗探針 13 項通過：網頁閱讀的 back-load、switch、terminal-switch、terminal-pages、input、output、long-load、segmented-load、find、paste，以及右鍵選單、媒體、行內圖片。指標／選取／站端滑鼠探針在 Slint 入口沒有 verifier，未跑。合成探針用工具包事件，不是 OS 滑鼠；macOS 實際游標與實站點擊尚待使用者確認。
+
 ## 2026-12-03 合成探針視窗縮小到角落、不搶焦點
 
 使用者回報探針視窗一直跳出、占據大片畫面，少數測試還會搶焦點並切換桌面。原因：所有 verifier 都把視窗設為 1100×960 且不指定位置；媒體情境中的一般、推文、帳號、收藏擷取、設定（search 以外）等 verifier 雖然只用合成前景，卻沒有走工具包輸入模式，視窗以一般 App 啟用，會搶焦點，也會在使用者點別處時收到真實失焦而不穩（前一節的媒體探針失敗即此）。
