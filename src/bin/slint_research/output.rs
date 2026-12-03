@@ -209,6 +209,8 @@ pub struct Output {
     hover: Cell<Option<(f32, f32)>>,
     hover_state: RefCell<Option<Hover>>,
     cursor_refresh: Rc<Cell<bool>>,
+    /// Until when a pointer navigation's half-drawn answer keeps the cursor.
+    settle_until: Cell<Option<std::time::Instant>>,
     navigation: RefCell<Option<slint::JoinHandle<()>>>,
     navigation_cancel: RefCell<Option<NavigationCancellation>>,
     pending_navigation: Cell<Option<Stamp>>,
@@ -242,6 +244,7 @@ impl Output {
             hover: Cell::new(None),
             hover_state: RefCell::new(None),
             cursor_refresh: Rc::new(Cell::new(false)),
+            settle_until: Cell::new(None),
             navigation: RefCell::new(None),
             navigation_cancel: RefCell::new(None),
             pending_navigation: Cell::new(None),
@@ -767,17 +770,49 @@ impl Output {
             ui.window().request_redraw();
         });
     }
+    /// The connected screen is between a sent input and its painted,
+    /// projected answer; no hit there is a gap, not a verdict.
+    fn settling(&self, ui: &TerminalWindow, stamp: Option<Stamp>) -> bool {
+        let view = self.connection.updates.borrow();
+        if self.closed.get()
+            || view.phase != Phase::Connected
+            || ui.get_login_open()
+            || ui.get_paste_open()
+            || ui.get_switching_station()
+        {
+            return false;
+        }
+        let busy = view.input_pending
+            || view.output_pending
+            || ui.get_frame_paint_pending()
+            || self.pending_navigation.get() == Some(view.stamp())
+            || matches!(
+                view.context(),
+                pttstella::navigation::Context::Unknown { .. }
+            ) && self
+                .settle_until
+                .get()
+                .is_some_and(|until| std::time::Instant::now() < until);
+        drop(view);
+        busy || !stamp.is_some_and(|stamp| self.project(ui, stamp))
+    }
     fn hover_overlay(&self, ui: &TerminalWindow) {
         ui.invoke_media_hover_changed();
         let (stamp, geometry) = (self.current(ui), self.geometry(ui));
         // An unmoved press is still a click: keep its hit, cursor and hover
         // bar. Only a real drag or Shift selection hides navigation.
-        let hit = if !ui.get_terminal_pointer_blocked()
+        // Everything that hides navigation except the paint of a new frame,
+        // which only defers the hit below.
+        let local = !ui.get_context_interaction_blocked()
+            && !ui.get_context_open()
+            && !ui.get_context_pending()
             && !ui.get_selection_active()
             && !ui.get_selection_cursor()
             && (!ui.get_pan_mode() || ui.get_article_active())
-            && self.connection.updates.borrow().mouse.route == pttstella::mouse::input::Route::Local
-        {
+            && self.connection.updates.borrow().mouse.route
+                == pttstella::mouse::input::Route::Local;
+        let open = local && !ui.get_terminal_pointer_blocked();
+        let hit = if open {
             stamp
                 .zip(geometry.clone())
                 .zip(self.hover.get())
@@ -785,6 +820,12 @@ impl Output {
         } else {
             None
         };
+        // A click's own station turn briefly leaves no current, projected
+        // screen. Keep the cursor and bar under the pointer until that screen
+        // settles, so the system arrow does not flash between the two.
+        if hit.is_none() && local && self.hover.get().is_some() && self.settling(ui, stamp) {
+            return;
+        }
         let state = Hover {
             stamp,
             policy: self.policy(ui),
@@ -836,6 +877,19 @@ impl Output {
         if self.current(ui) != Some(stamp) || !self.can_navigate(ui) {
             return;
         }
+        // The station redraws in pieces; a half-drawn page reads as Unknown.
+        // Bound how long that may keep the cursor, then recompute it once.
+        const SETTLE: std::time::Duration = std::time::Duration::from_secs(1);
+        self.settle_until
+            .set(Some(std::time::Instant::now() + SETTLE));
+        let weak = Rc::downgrade(self);
+        slint::Timer::single_shot(SETTLE, move || {
+            if let Some(output) = weak.upgrade()
+                && let Some(ui) = output.ui.upgrade()
+            {
+                output.hover_overlay(&ui);
+            }
+        });
         if ui.get_article_active()
             && let Some(article) = &self.article
         {
@@ -954,10 +1008,11 @@ impl Output {
             self.revoke();
         }
     }
+    /// Drops selection and gestures. The pointer has not moved, so its hover
+    /// point stays and the next screen recomputes the cursor under it.
     fn clear(&self, ui: &TerminalWindow) {
         self.clear_text();
         self.selected.borrow_mut().gesture = None;
-        self.hover.set(None);
         self.cancel_navigation(ui);
         self.overlay(ui);
         self.hover_overlay(ui);

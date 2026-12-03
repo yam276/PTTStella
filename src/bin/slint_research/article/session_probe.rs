@@ -182,29 +182,56 @@ pub fn start(
                         "terminal cursor refresh changed the hover result",
                     )?;
                 }
+                // Click the next-page zone. While the station answers and the
+                // new screen paints, the navigation cursor must hold: falling
+                // back to Rest flashes the system arrow under the pointer.
+                use slint::platform::{PointerEventButton, WindowEvent};
+                let position = slint::LogicalPosition::new(
+                    left + 60. * ui.get_raster_width() / 80.,
+                    top + 16. * ui.get_raster_height() / 24.,
+                );
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerMoved { position });
                 require(
-                    ui.invoke_grid_wheel(-40.),
-                    "terminal manual page-down was rejected",
+                    ui.get_pointer_cursor() == crate::PointerKind::NextPage,
+                    "terminal next-page zone lost its cursor before the click",
                 )?;
-                wait(
-                    || {
-                        matches!(
-                            connection.updates.borrow().context(),
-                            Context::ArticleReading { first_line: 23, .. }
-                        )
-                    },
-                    "terminal manual page did not arrive",
-                )
-                .await?;
-                wait(
-                    || {
-                        output
-                            .as_ref()
-                            .is_some_and(|output| output.current(&ui).is_some())
-                    },
-                    "terminal second paint pending",
-                )
-                .await?;
+                let button = PointerEventButton::Left;
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerPressed { position, button });
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerReleased { position, button });
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                let mut flashes = Vec::new();
+                loop {
+                    let cursor = ui.get_pointer_cursor();
+                    if cursor == crate::PointerKind::Rest {
+                        flashes.push(format!(
+                            "pending={} output_pending={} input_pending={}",
+                            ui.get_frame_paint_pending(),
+                            connection.updates.borrow().output_pending,
+                            connection.updates.borrow().input_pending,
+                        ));
+                    }
+                    let arrived = matches!(
+                        connection.updates.borrow().context(),
+                        Context::ArticleReading { first_line: 23, .. }
+                    ) && output
+                        .as_ref()
+                        .is_some_and(|output| output.current(&ui).is_some());
+                    if arrived {
+                        break;
+                    }
+                    require(
+                        std::time::Instant::now() < deadline,
+                        "terminal manual page did not arrive",
+                    )?;
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                require(
+                    flashes.is_empty(),
+                    &format!("click flashed the default cursor while the page loaded: {flashes:?}"),
+                )?;
 
                 require(
                     owner.requests.get() == 0 && !ui.get_article_active(),
