@@ -46,7 +46,7 @@ rust-embed = { version = "=8.13.0", features = ["debug-embed"] }
 zeroize = "=1.9.1"
 uao-rs = "=0.1.0"
 encoding_rs = "=0.8.42"
-url = "=2.5.8"
+url = "=2.5.9"
 font-kit = { version = "=0.14.3", optional = true }
 webbrowser = { version = "=1.2.4", optional = true }
 rfd = { version = "=0.17.2", optional = true }
@@ -56,7 +56,7 @@ dioxus = { version = "=0.7.10", optional = true, default-features = false, featu
 tokio = { version = "1", optional = true, features = ["rt-multi-thread", "sync", "time", "net", "macros", "io-util"] }
 base64 = { version = "0.22", optional = true }
 tokio-tungstenite = { version = "=0.28.0", optional = true, features = ["rustls-tls-native-roots"] }
-russh = { version = "=0.65.1", optional = true, default-features = false, features = ["ring", "rsa"] }
+russh = { version = "=0.65.4", optional = true, default-features = false, features = ["ring", "rsa"] }
 futures-util = { version = "0.3", optional = true, features = ["sink"] }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = { version = "0.8", optional = true }

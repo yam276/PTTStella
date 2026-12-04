@@ -7,12 +7,12 @@ Windows desktop 建置另使用 winresource 0.1.31（MIT，[上游](https://gith
 | 依賴 | 用途 | 上游授權／來源 |
 | --- | --- | --- |
 | serde／serde_json | 產品 frame 與自己編寫的 replay fixture | MIT OR Apache-2.0；[serde](https://serde.rs/)、[serde_json](https://docs.rs/serde_json/) |
-| russh 0.65.1 | PTT SSH 2.0 傳輸，使用 ring、Ed25519 與 RSA-SHA2 | Apache-2.0；[russh](https://docs.rs/crate/russh/0.65.1) |
+| russh 0.65.4 | PTT SSH 2.0 傳輸，使用 ring、Ed25519 與 RSA-SHA2 | Apache-2.0；[russh](https://docs.rs/crate/russh/0.65.4) |
 | keyring 3.6.3 | Windows Credential Manager／Linux Secret Service 安全 API；Linux 使用 crypto-rust／Tokio，無額外 C 密碼庫函式庫 | MIT OR Apache-2.0；[keyring](https://docs.rs/keyring/3.6.3/keyring/)；傳遞依賴與授權隨 Cargo inventory 提供 |
 | zeroize 1.9.1／security-framework 3.7.0 | Rust 自有密碼 buffer 清除／macOS Keychain 安全 API | Apache-2.0 OR MIT；[zeroize](https://docs.rs/zeroize/1.9.1/)，MIT OR Apache-2.0；[security-framework](https://docs.rs/security-framework/3.7.0/) |
 | encoding_rs 0.8.42 | 標準 Big5 與 GBK 的格線字元／輸入映射 | Apache-2.0 OR MIT；[上游 API 與授權](https://docs.rs/encoding_rs/0.8.42/encoding_rs/) |
 | uao-rs 0.1.0 | Big5-UAO 字元配對／輸入映射 | MIT；[上游](https://github.com/zenixls2/uao-rs)，其 README 記錄 MozTW UAO 來源 |
-| url 2.5.8／webbrowser 1.2.4 | HTTP／HTTPS 網址解析與使用系統瀏覽器開啟 | MIT OR Apache-2.0；[url](https://docs.rs/url/2.5.8/)、[webbrowser](https://docs.rs/webbrowser/1.2.4/) |
+| url 2.5.9／webbrowser 1.2.4 | HTTP／HTTPS 網址解析與使用系統瀏覽器開啟 | MIT OR Apache-2.0；[url](https://docs.rs/url/2.5.9/)、[webbrowser](https://docs.rs/webbrowser/1.2.4/) |
 | i18n-embed 0.16.0／i18n-embed-fl 0.10.1／rust-embed 8.13.0 | Fluent 翻譯載入、編譯期訊息／參數檢查及離線資源內嵌 | MIT；[i18n-embed](https://github.com/kellpossible/cargo-i18n)，MIT；[rust-embed](https://github.com/pyros2097/rust-embed) |
 | fluent-syntax 0.12.0（dev） | 以官方 AST 驗證兩語訊息／參數一致，不自行剖析 Fluent 語法 | Apache-2.0 OR MIT；[上游](https://github.com/projectfluent/fluent-rs) |
 | font-kit 0.14.3 | 背景列出 OS 已安裝字型家族；不複製字型或替代 WebView renderer | MIT OR Apache-2.0；[上游](https://github.com/servo/font-kit)、[API](https://docs.rs/font-kit/0.14.3/) |
