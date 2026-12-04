@@ -710,10 +710,6 @@ fn run(
             std::env::var("PTTSTELLA_SLINT_UPDATES_NATIVE_CHECK").as_deref(),
             Ok("1" | "2")
         );
-    let toolkit_settings =
-        std::env::var("PTTSTELLA_SLINT_SETTINGS_PROBE").as_deref() == Ok("search");
-    let toolkit_bookmarks =
-        std::env::var("PTTSTELLA_SLINT_BOOKMARKS_PROBE").is_ok_and(|case| case != "native");
     let toolkit_video = cfg!(feature = "native-video")
         && std::env::var_os("PTTSTELLA_VIDEO_FIXTURE").is_some()
         && std::env::var_os("PTTSTELLA_VIDEO_PROBE_EXIT").is_none()
@@ -721,6 +717,24 @@ fn run(
     let toolkit_inline = options.verify_media.is_some()
         && options.probe == Some(Probe::Session(session::Probe::ArticleInline))
         && std::env::var_os("PTTSTELLA_INLINE_MENU_PROBE").is_none();
+    // Media-scene verifiers drive synthetic focus and input, so they must not
+    // activate the app, take focus or switch the person's desktop. Only the
+    // explicit "native" cases exercise the real OS window.
+    let native_media_case = [
+        "PTTSTELLA_SLINT_DESTINATION_PROBE",
+        "PTTSTELLA_SLINT_BOOKMARKS_PROBE",
+        "PTTSTELLA_SLINT_CAPTURE_PROBE",
+        "PTTSTELLA_SLINT_UPDATES_PROBE",
+        "PTTSTELLA_SLINT_REPLIES_PROBE",
+        "PTTSTELLA_SLINT_FILTERS_PROBE",
+        "PTTSTELLA_SLINT_SETTINGS_PROBE",
+    ]
+    .iter()
+    .any(|name| std::env::var(name).is_ok_and(|case| case.starts_with("native")))
+        || !toolkit_updates && std::env::var_os("PTTSTELLA_SLINT_UPDATES_PROBE").is_some()
+        || cfg!(feature = "native-video")
+            && std::env::var_os("PTTSTELLA_VIDEO_FIXTURE").is_some()
+            && !toolkit_video;
     let toolkit_input = options.verify_shell
         || options.verify_context.is_some()
         || options.verify_tools.is_some()
@@ -731,8 +745,7 @@ fn run(
         || site_peers
             .as_ref()
             .is_some_and(|peers| !peers.case.uses_native_input())
-        || verify_media_scene
-            && (toolkit_updates || toolkit_settings || toolkit_bookmarks || toolkit_video);
+        || verify_media_scene && !native_media_case;
     let selector = || {
         let selector = slint::BackendSelector::new();
         let selector = if toolkit_input {

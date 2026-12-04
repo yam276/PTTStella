@@ -12,9 +12,16 @@ component ArticlePointer inherits TouchArea {
     callback pointer(int,length,length,bool);
     callback context-pointer(int,length,length,bool);
     callback focus-requested;
-    changed has-hover => { if !self.has-hover { PointerRefresh.inside = false; root.pointer(5,self.mouse-x,self.mouse-y,false); } }
+    // A switch between articles keeps this surface hit-testable, so Slint
+    // still reads its cursor, but routes nothing until the next article.
+    in property <bool> held;
+    // Only a pointer leaving the shown surface is a leave. Handing the
+    // pointer to the terminal surface keeps the shared hover, so the next
+    // move does not read Rest and flash the system arrow.
+    in property <bool> reports-leave;
+    changed has-hover => { if !self.has-hover && root.reports-leave { PointerRefresh.inside = false; root.pointer(5,self.mouse-x,self.mouse-y,false); } }
     pointer-event(event) => {
-        if PointerRefresh.replaying { return; }
+        if PointerRefresh.replaying || root.held { return; }
         PointerRefresh.x = self.absolute-position.x + self.mouse-x;
         PointerRefresh.y = self.absolute-position.y + self.mouse-y;
         PointerRefresh.inside = event.kind != PointerEventKind.cancel;
@@ -29,8 +36,8 @@ component ArticlePointer inherits TouchArea {
             root.pointer(event.kind == PointerEventKind.move && !self.pressed ? 4 : kind,self.mouse-x,y,event.modifiers.shift);
         }
     }
-    double-clicked => { root.pointer(6,self.mouse-x,self.mouse-y,false); }
-    clicked => { root.focus-requested(); }
+    double-clicked => { if !root.held { root.pointer(6,self.mouse-x,self.mouse-y,false); } }
+    clicked => { if !root.held { root.focus-requested(); } }
 }
 
 // Only the current Rust-projected tiles exist; document height has no bitmap.
@@ -56,6 +63,9 @@ export component ArticleViewport inherits Rectangle {
     in property <length> offset-y;
     in property <length> offset-x;
     in property <bool> blocked;
+    // Blocks the pointer surface itself; `blocked` also covers a held switch.
+    in property <bool> pointer-blocked;
+    in property <bool> held;
     in property <bool> native-input;
     in property <bool> read-only;
     in property <[SelectionRect]> selection;
@@ -111,8 +121,11 @@ export component ArticleViewport inherits Rectangle {
         }
     }
     // View coordinates throughout, as the terminal's grid pointer reports them.
-    ArticlePointer {
-        enabled: !root.blocked;
+    out property <bool> pointer-hovered: pointer.has-hover;
+    pointer := ArticlePointer {
+        enabled: !root.pointer-blocked;
+        held: root.held;
+        reports-leave: root.visible && !root.held;
         width: root.width; height: root.height;
         mouse-cursor: PointerStyle.navigation(root.pointer-cursor, root.selecting);
         pointer(kind,x,y,shift) => { root.pointer(kind,x,y,shift); }

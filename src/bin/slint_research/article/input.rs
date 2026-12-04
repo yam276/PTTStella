@@ -174,6 +174,7 @@ impl ArticleSession {
         let generation = self.connection.updates.borrow().generation;
         self.terminal_recovery.set(None);
         self.cancel_command();
+        self.release_hold();
         // Only a cached web article can hand off to station input. Ordinary
         // terminal typing must not repeatedly create and retire a return bar.
         if self.raw_generation.get() == Some(generation)

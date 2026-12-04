@@ -185,3 +185,17 @@ Release PR [#9](https://github.com/yam276/PTTStella/pull/9) 與四架構驗證 [
 macOS arm64 實機已安裝並使用過同一批修正的本機測試版（`ec9136d`，0.6.0-dev.1）。Windows、Intel Mac 與 Linux 的實機驗收仍未執行，與 0.5.0 相同。
 
 2026-11-27 使用者要求將 PTT SSH 修正（`58f2528`）併入 0.5.1。這項修正只以本機 OpenSSH 9.9p2 重現及合成測試驗證，PTT 實站尚未測試；上述 `ec9136d` 測試版也不包含這項修正。使用者以 `0f2e05c` 測試版實測後，發現 PTT 實際的失敗是主機金鑰演算法不相容（「No common Key algorithm」），因此再改為 Ed25519 優先並固定 SSHFP 公布的指紋。使用者以 `d36a421` 測試版在 macOS arm64 實測 PTT（SSH），回報可以連線。
+
+## 0.5.1 發佈結果（2026-11-27）
+
+發佈前在 macOS arm64 對 `4523701` 跑完整發佈檢查：core、tooling、docs、Slint lib／bin／multi_instance 測試、Clippy 與建置通過；27 項合成視窗探針首輪 24 項通過，媒體 hover 探針因桌面使用中失焦，重跑後通過，inline 選單 `all` 與帳號動作探針與 0.5.0 程式碼的既有失敗訊息相同。Release PR [#13](https://github.com/yam276/PTTStella/pull/13) 的 Release PR policy 與 [verify run 45956212861](https://github.com/yam276/PTTStella/actions/runs/45956212861)（`4523701`，四平台）通過後，以一般 merge commit `0e22f2d92de0fb55d2541f7e4e4801b86de80a7b` 合併，其 Git tree 與 `4523701` 相同。正式 [45964857629](https://github.com/yam276/PTTStella/actions/runs/45964857629) 通過來源驗證、四平台打包與發佈，建立指向該合併提交的 `v0.5.1` tag 及 Latest Release，公開 Windows Setup／portable ZIP、兩個 macOS 的 DMG／ZIP、Linux DEB／tar.gz、各平台 `-sources.tar` 與 `SHA256SUMS`；`SHA256SUMS` 與 GitHub 記錄的 12 個 asset digest 一致。
+
+`main` 隨後快轉合併回 `develop`，`develop` 改為 `0.6.0-dev.2`（與發佈前的 `0.6.0-dev.1` 測試版區分），此提交不合併回 `main`。實站長文載入中一次返回、共用 BBS 框，以及 Windows、Intel Mac、Linux 的啟動與 PTT（SSH）仍未實機驗收。
+
+## 0.5.2 發佈準備（2026-12-04）
+
+使用者要求發佈 0.5.2，Release notes 不列游標相關改動。`develop` 自 0.5.1 起的使用者可見修正：網頁閱讀右鍵輸出圖片改為目前捲動位置加頁尾（`ff95b30`）、鍵盤翻頁不留黑列（`7f38251`）、文章首尾 ↑／↓ 換篇不閃回列表（`fc0cde5`）。另含兩項點擊後游標的調整（`6299590`、`d9a9264`）與探針視窗縮小到角落、不搶焦點（`d5a2ac7`）；使用者以 `d9a9264` 測試版實測游標仍會閃回系統箭頭，故不列入說明，也不宣稱已修正。`Cargo.toml`／`Cargo.lock`、README、版本與狀態徽章改為正式版 `0.5.2`，新增 [v0.5.2 release notes](release-notes/v0.5.2.md)。
+
+macOS arm64 實機已安裝並使用過 `d5a2ac7`、`d9a9264` 測試版（0.6.0-dev.2），使用者回報輸出圖片、推文翻頁與換篇三項正常。Windows、Intel Mac 與 Linux 的實機驗收仍未執行，與 0.5.1 相同。發佈前檢查：`git diff --check`、core、docs、tooling 189 項、lib／bin／multi_instance（403／116／10 項）與 Clippy `-D warnings` 通過；本機沒有 `actionlint`，記為未執行，workflow 自 0.5.1 未改動。在發佈提交 `63a27f7` 上跑完整合成視窗探針組 27 項，25 項通過；inline 選單 `all`（「all-from-zero action missing」）與帳號動作（「menu did not identify the visible account」）失敗，訊息與 0.5.1 發佈前的既有失敗相同。輸出在 `.local/verification/release-0.5.2-prep/`。
+
+合併前使用者要求先跑 `cargo audit` 與過時檢查。`cargo audit`（advisory DB 2026-12-03）回報 6 項漏洞：rustls-webpki、webpki-root-certs、url、rsa（經 russh）、curve25519-dalek 與 cookie（只在 Dioxus 路徑）。`d2958df` 把 `url` 改為 `=2.5.9`、`russh` 改為 `=0.65.4`（帶入正式版 rsa 0.10.0），其餘以 `cargo update` 升修補版；之後 `cargo audit` 為 0 項漏洞，剩 19 項間接套件的不再維護／unsound／yanked 警告。Release notes 加一行相依套件安全修補。在 `d2958df` 上重跑 diff check、docs、core、tooling 189 項、Slint 依賴檢查、lib／bin／multi_instance（403／116／10 項，含 5 項 SSH 測試）與 Clippy，全部通過；完整探針組 27 項仍為 25 項通過，失敗的仍是上述兩項既有案例，輸出在 `probes-deps/`。slint 1.19、skia-safe、tokio-tungstenite、keyring、windows、zbus 等大版本更新留待發佈後處理。

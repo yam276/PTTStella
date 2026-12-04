@@ -182,29 +182,56 @@ pub fn start(
                         "terminal cursor refresh changed the hover result",
                     )?;
                 }
+                // Click the next-page zone. While the station answers and the
+                // new screen paints, the navigation cursor must hold: falling
+                // back to Rest flashes the system arrow under the pointer.
+                use slint::platform::{PointerEventButton, WindowEvent};
+                let position = slint::LogicalPosition::new(
+                    left + 60. * ui.get_raster_width() / 80.,
+                    top + 16. * ui.get_raster_height() / 24.,
+                );
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerMoved { position });
                 require(
-                    ui.invoke_grid_wheel(-40.),
-                    "terminal manual page-down was rejected",
+                    ui.get_pointer_cursor() == crate::PointerKind::NextPage,
+                    "terminal next-page zone lost its cursor before the click",
                 )?;
-                wait(
-                    || {
-                        matches!(
-                            connection.updates.borrow().context(),
-                            Context::ArticleReading { first_line: 23, .. }
-                        )
-                    },
-                    "terminal manual page did not arrive",
-                )
-                .await?;
-                wait(
-                    || {
-                        output
-                            .as_ref()
-                            .is_some_and(|output| output.current(&ui).is_some())
-                    },
-                    "terminal second paint pending",
-                )
-                .await?;
+                let button = PointerEventButton::Left;
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerPressed { position, button });
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerReleased { position, button });
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                let mut flashes = Vec::new();
+                loop {
+                    let cursor = ui.get_pointer_cursor();
+                    if cursor == crate::PointerKind::Rest {
+                        flashes.push(format!(
+                            "pending={} output_pending={} input_pending={}",
+                            ui.get_frame_paint_pending(),
+                            connection.updates.borrow().output_pending,
+                            connection.updates.borrow().input_pending,
+                        ));
+                    }
+                    let arrived = matches!(
+                        connection.updates.borrow().context(),
+                        Context::ArticleReading { first_line: 23, .. }
+                    ) && output
+                        .as_ref()
+                        .is_some_and(|output| output.current(&ui).is_some());
+                    if arrived {
+                        break;
+                    }
+                    require(
+                        std::time::Instant::now() < deadline,
+                        "terminal manual page did not arrive",
+                    )?;
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                require(
+                    flashes.is_empty(),
+                    &format!("click flashed the default cursor while the page loaded: {flashes:?}"),
+                )?;
 
                 require(
                     owner.requests.get() == 0 && !ui.get_article_active(),
@@ -486,7 +513,6 @@ pub fn start(
                 ui.set_native_pointer_down(false);
                 ui.window()
                     .dispatch_event(WindowEvent::PointerReleased { position, button });
-                ui.window().dispatch_event(WindowEvent::PointerExited);
                 wait(
                     || {
                         verification::foreground(&ui, true);
@@ -502,6 +528,27 @@ pub fn start(
                     !ui.get_article_active(),
                     "the article list still showed web reading",
                 )?;
+                // The pointer never left the window while web reading handed
+                // over to the terminal surface. Slint computes the next real
+                // move's cursor from the kind already set, so the hidden
+                // surface must not report a leave that resets it to Rest.
+                // 2026-12-03 report: a click still flashed the system arrow.
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let held = ui.get_pointer_cursor();
+                require(
+                    ui.global::<crate::PointerRefresh>().get_inside()
+                        && held != crate::PointerKind::Rest,
+                    &format!(
+                        "surface switch dropped the hover under a stationary pointer: cursor {held:?}"
+                    ),
+                )?;
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerMoved { position });
+                require(
+                    ui.get_pointer_cursor() == held,
+                    "the first move after the surface switch changed the cursor",
+                )?;
+                ui.window().dispatch_event(WindowEvent::PointerExited);
                 verification::capture(&ui, &directory, "back-during-load.png")?;
             } else if stall {
                 let started = std::time::Instant::now();
@@ -865,8 +912,34 @@ async fn verify_switch(
 ) -> Result<(), String> {
     use pttstella::{navigation::Intent, vim::Key};
 
+    // Web reading must cover the whole switch: the stale terminal raster
+    // behind it (the list the article was opened from) never shows.
+    let switching = std::cell::Cell::new(false);
+    let exposed = std::cell::Cell::new(0usize);
+    // A stationary pointer over the held article: Slint recomputes the cursor
+    // on every move from the surface under it, so that surface must stay
+    // hit-testable and keep its navigation kind, not fall to the arrow.
+    let pointer = std::cell::Cell::new(None::<slint::LogicalPosition>);
+    let arrowed = std::cell::Cell::new(0usize);
+    let held_moves = std::cell::Cell::new(0usize);
     let settled = |article: char, station_line: usize| {
         verification::foreground(&ui, true);
+        if switching.get() && !ui.get_article_active() && !ui.get_article_held() {
+            exposed.set(exposed.get() + 1);
+        }
+        if let Some(position) = pointer.get()
+            && switching.get()
+            && ui.get_article_held()
+        {
+            ui.window()
+                .dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
+            held_moves.set(held_moves.get() + 1);
+            if !ui.get_article_pointer_hovered()
+                || ui.get_pointer_cursor() == crate::PointerKind::Rest
+            {
+                arrowed.set(arrowed.get() + 1);
+            }
+        }
         let view = connection.updates.borrow().clone();
         let expected = format!("ARTICLE {article} line {station_line:03}");
         let core = owner.core.borrow();
@@ -972,6 +1045,23 @@ async fn verify_switch(
         .set_article_boundary_navigation(true);
     ui.invoke_article_session_updated();
     ready('A', first_line).await?;
+    if !terminal {
+        let position = slint::LogicalPosition::new(
+            ui.get_article_origin_x() + ui.get_article_line_width() * 0.6,
+            ui.get_article_origin_y() + ui.get_article_top() + ui.get_article_body_height() * 0.7,
+        );
+        wait(
+            || {
+                ui.window()
+                    .dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
+                ui.get_pointer_cursor() != crate::PointerKind::Rest
+            },
+            "web reading body chose no navigation cursor before the switch",
+        )
+        .await?;
+        pointer.set(Some(position));
+    }
+    switching.set(!terminal);
     arrow(false, false)?;
     if terminal {
         ready('B', 1).await?;
@@ -1006,6 +1096,19 @@ async fn verify_switch(
         send(b"\x1b[6~")?;
     }
     ready('C', 23).await?;
+    switching.set(false);
+    require(
+        exposed.get() == 0,
+        "article switch showed the terminal raster between articles",
+    )?;
+    require(
+        terminal || held_moves.get() > 0,
+        "the pointer never moved over a held article switch",
+    )?;
+    require(
+        arrowed.get() == 0,
+        "a move during the article switch fell back to the system arrow",
+    )?;
     require(
         terminal || second_scope < owner.progress().map(|(id, ..)| id),
         "next article reused the old cache",
@@ -1018,7 +1121,7 @@ async fn verify_switch(
     std::fs::write(
         directory.join("article-switch.json"),
         serde_json::to_vec_pretty(&serde_json::json!({
-            "terminal": terminal, "requests": owner.requests.get(),
+            "terminal": terminal, "requests": owner.requests.get(), "exposed_polls": exposed.get(), "arrowed_polls": arrowed.get(), "held_moves": held_moves.get(),
             "scopes": [first_scope, second_scope, owner.progress().map(|(id, ..)| id)],
             "final": owner.diagnostics()
         }))

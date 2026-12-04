@@ -161,10 +161,28 @@ impl ArticleSession {
             .current(id, view)
             .ok_or_else(|| pttstella::msg!("export-screen-changed"))?;
         if request.is_none() {
-            return Ok((
-                paint.source_frame.as_ref().unwrap_or(&paint.frame).clone(),
-                rows,
-            ));
+            // Web reading exports what it shows: the complete rows in view
+            // plus the pinned footer. Terminal pages keep the station screen.
+            let screen = self
+                .view
+                .borrow()
+                .as_ref()
+                .and_then(|view| view.screen_rows(paint));
+            let Some((body, footer)) = screen else {
+                return Ok((
+                    paint.source_frame.as_ref().unwrap_or(&paint.frame).clone(),
+                    rows,
+                ));
+            };
+            let mut frame = crate::output::crop_rows(&paint.frame, body.clone())?;
+            let last = body.len();
+            frame
+                .glyphs
+                .extend(footer.glyphs.into_iter().map(|mut glyph| {
+                    glyph.row = last;
+                    glyph
+                }));
+            return Ok((frame, 0..last + 1));
         }
         let frame = crate::output::crop_rows(&paint.frame, rows.clone())?;
         Ok((frame, 0..rows.len()))

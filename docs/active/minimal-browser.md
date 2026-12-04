@@ -1,5 +1,58 @@
 # PTTStella 最簡 terminal 計畫
 
+## 2026-12-04 準備發佈 0.5.2
+
+使用者要求發佈 0.5.2，內容與發佈前檢查見 [發佈流程](../releases.md#052-發佈準備2026-12-04)。使用者以 `d9a9264` 測試版實測，點擊後游標仍會閃回系統箭頭；使用者決定不再追，下一節的修正保留在程式中，但不列入 Release notes，也不宣稱解決。合併前依使用者要求補修 `cargo audit` 回報的 6 項相依套件漏洞（`d2958df`），檢查與探針結果同見發佈流程。
+
+## 2026-12-03 畫面互換時游標不再閃回系統箭頭
+
+使用者在實站試用 `d5a2ac7` 測試版：輸出圖片、推文翻頁、換篇三項正常，但點擊後游標仍會閃回系統箭頭。上一節只處理了 Rust 判定的游標種類，探針也只檢查這個屬性。實際顯示的游標由 Slint 決定：每次派送滑鼠事件都先重設成預設箭頭，只有滑鼠下方啟用中的觸控區會換成自己的游標。剩下兩個缺口都在終端與網頁閱讀兩個畫面互換時：
+
+- 開文章或返回列表後，被隱藏或停用的那一面收到 has-hover 變成 false，當成滑鼠離開，清掉共用的 hover 位置並停止補送。游標種類因此變回 Rest，下一次移動滑鼠就顯示系統箭頭，直到 Rust 重新判定。
+- 換篇保留網頁閱讀期間，閱讀面的觸控區整個被停用，此時任何滑鼠事件（包括補送）都會得到預設箭頭。
+
+修正：終端面只在網頁閱讀未啟用、也未保留時回報離開；網頁閱讀面只在可見且不在換篇保留時回報離開。換篇保留期間閱讀面維持可命中、沿用原游標，但忽略點擊、雙擊與移動；鍵盤、捲軸與滾輪仍依原本的 blocked 擋下。新增 `article-pointer-hovered` 輸出屬性，供探針確認滑鼠下方的閱讀面是否持有 hover。
+
+探針：`--probe-article-back-load` 在返回列表後，不讓滑鼠離開，檢查補送狀態仍在、游標不為 Rest，且第一次移動不改變游標。`--probe-article-switch` 在換篇前把滑鼠停在正文，保留期間每次輪詢都送一次移動，檢查閱讀面持有 hover 且游標不為 Rest（本輪 12 次）。修改前前者失敗於「surface switch dropped the hover under a stationary pointer: cursor Rest」；只還原閱讀面的啟用條件時，後者連續兩次失敗於「a move during the article switch fell back to the system arrow」。
+
+驗證：bin 單元測試 116 項通過、1 項原有 ignored；Clippy `-D warnings` 與 `cargo fmt --check` 通過。合成視窗探針 13 項通過：網頁閱讀的 back-load、switch、terminal-switch、terminal-pages、input、output、long-load、segmented-load、find、paste，以及右鍵選單、媒體、行內圖片。指標／選取／站端滑鼠探針在 Slint 入口沒有 verifier，未跑。合成探針用工具包事件，不是 OS 滑鼠；macOS 實際游標與實站點擊尚待使用者確認。
+
+## 2026-12-03 合成探針視窗縮小到角落、不搶焦點
+
+使用者回報探針視窗一直跳出、占據大片畫面，少數測試還會搶焦點並切換桌面。原因：所有 verifier 都把視窗設為 1100×960 且不指定位置；媒體情境中的一般、推文、帳號、收藏擷取、設定（search 以外）等 verifier 雖然只用合成前景，卻沒有走工具包輸入模式，視窗以一般 App 啟用，會搶焦點，也會在使用者點別處時收到真實失焦而不穩（前一節的媒體探針失敗即此）。
+
+修正：verifier 視窗改為 720×540，原生視窗建立後移到所在螢幕右下角（建立前每 50 ms 重試，至多 20 次）。媒體情境除了環境變數明確為 `native…`、`PTTSTELLA_SLINT_UPDATES_NATIVE_CHECK` 與原生影片等待／結束案例外，一律使用工具包輸入：macOS Accessory 被動視窗、不啟用、忽略真實焦點與輸入事件。被取代的 `toolkit_settings`／`toolkit_bookmarks` 判斷已移除。原生右鍵選單探針仍需真實視窗。規則寫入 [交付流程](../../CONTRIBUTING.md)。
+
+驗證：bin 單元測試 116 項通過、1 項原有 ignored；Clippy `-D warnings` 與 `cargo fmt --check` 通過。以新尺寸重跑 30 項合成視窗探針（網頁閱讀、文章視窗、右鍵選單與工具列含站端、媒體兩次、行內圖片、推文更新、推文、收藏擷取 current／headerless、設定 search 與 shell），29 項通過；帳號遮罩探針仍以 0.5.0 起既有的「menu did not identify the visible account」失敗。整輪每 0.2 秒記錄最前景 App 共 885 筆，全為使用者原本的前景程式，探針從未成為前景。設定 releases／shutdown、收藏 native 等少用情境未跑。輸出在 `.local/verification/quiet-probes/`。
+
+## 2026-12-03 點擊後游標不再閃回系統箭頭
+
+使用者回報點擊後滑鼠游標會閃一下原本的系統箭頭，詢問是 Slint 還是我們的問題。結論是我們的：Slint 1.18.1 的 winit 後端只在游標種類改變時才更新，自訂游標雖延後到下一個視窗事件才套用，但不會自己換回預設。閃動來自我們在點擊後的過渡期把游標設回 Rest：送出導覽到站端回應之間（pending navigation／input pending）、新畫面繪製中（frame paint pending），以及站端分段重繪讀成未知畫面的那幾張，都判定為「沒有可點的東西」；另外每張新畫面的清除選取也會丟掉滑鼠位置，游標要等使用者再移動滑鼠才恢復。
+
+修正：hover 在上述過渡狀態判定不到命中時保留原本的游標與光棒；未知畫面只在點擊／滾輪導覽後 1 秒內視為過渡，期滿由同一 Output 的單次 timer 重新判定一次。清除選取不再丟掉滑鼠位置，新畫面以原位置重新判定；滑鼠離開、右鍵選單等既有路徑仍清除。`--probe-terminal-pages` 的手動翻頁改為實際點擊下一頁區，並在站端回應與新畫面繪製期間每 1 ms 檢查游標不可為 Rest；修改前依序失敗於 input pending、畫面繪製中與半張未知畫面三種狀態。
+
+驗證：bin 單元測試 116 項通過、1 項原有 ignored；Clippy `-D warnings`、`cargo fmt --check` 與 docs 通過。改動涵蓋共用的 hover／游標路徑，跑網頁閱讀、右鍵選單（含站端）、工具列（含站端）、媒體與 shell 等 25 項合成視窗探針：24 項第一次即通過；媒體探針第一次以「GIF advanced while hovering」、重跑一次以 `foreground=false` 失敗，第三次通過。兩次失敗都發生在使用者同時操作桌面時，該探針吃真實視窗焦點，與本修改無關，下一節改為工具包焦點。指標／選取／站端滑鼠探針在 Slint 入口沒有 verifier，未跑。輸出在 `.local/verification/click-cursor/`（`before.log` 為修改前失敗紀錄）。合成探針用工具包事件，不是 OS 滑鼠；macOS 實際游標與實站點擊尚待使用者確認。
+
+## 2026-12-03 鍵盤翻頁不留黑列、換篇不閃回列表
+
+使用者回報兩件事。一是推文用非滾輪的 PageUp／PageDown 翻頁時，最底下偶爾有一行是黑的。原因：鍵盤翻頁只繪製完整可見的列；展開的圖片或不足 24 列的視窗讓正文底部只放得下半列時，那半列不畫，留下黑帶。修正為所有碰到正文區的列都繪製，滑鼠命中與網址箭頭同樣涵蓋半列；翻頁仍以最後一個完整列銜接，頁尾行範圍與整頁 PNG 仍只算完整列。被取代的 `ArticleGeometry.whole_rows` 已移除。`article-viewport` 探針新增：圖片間隙使底部剩半列時，畫面列須延伸到正文底端；修改前以「keyboard paging left the partial bottom row black」失敗。
+
+二是文章首尾用 ↑／↓ 換篇時會閃一下「出去再進來」。換篇本來就送 PTT 自己的首尾 ↑／↓（站端不在首尾時先 Home／End），沒有送離開再進入的按鍵；閃動來自前端：換篇一開始就清掉文章作用域並收起網頁閱讀畫面，底下的終端畫布還停在開啟文章前的列表，直到新文章畫出。修正：換篇等待期間把上一篇的畫面保留在原位但不能操作（`article-held`），新文章畫出時才一次換掉；換篇失敗、斷線／換連線、送原始輸入、站端停在非文章畫面，或站端已穩定而沒有新畫面時收起。一般取消流程不再收起保留畫面，因為換篇回覆完成後下一輪更新就會走取消路徑。`--probe-article-switch` 新增檢查：A → B → C 的換篇期間，網頁閱讀畫面不可落到終端畫布；修改前以「article switch showed the terminal raster between articles」失敗，`--probe-terminal-switch` 照常通過。
+
+驗證：bin 單元測試 116 項通過、1 項原有 ignored；Clippy `-D warnings`、`cargo fmt --check` 與 docs 通過。改動涵蓋文章畫面共用的繪製、滑鼠命中與換篇流程，因此跑網頁閱讀相關的合成視窗探針，22 項全部通過：article-viewport、article-switch、terminal-switch、back-load，文章輸入／輸出／全文／貼上／尋找（文章與終端）、保活、長文、分段、停滯、終端分頁、右鍵選單、媒體、行內圖片、推文更新（append／mixed-append）、推文與 shell；純終端與帳號遮罩探針未跑。合成探針用工具包事件，不是 OS 鍵盤。輸出在 `.local/verification/paging-fill/`、`.local/verification/article-switch-hold/`（各含修改前失敗紀錄）與 `.local/verification/paging-switch/probes/`。PTT 實站的換篇與推文翻頁尚待使用者確認。
+
+## 2026-12-02 網頁閱讀整頁 PNG 跟隨目前捲動位置
+
+使用者回報文章內右鍵的第一個「輸出圖片」只會輸出最底下往上一頁，希望輸出當下進度。原因：網頁閱讀的整頁 PNG 一直取站端最後收到的 24 列畫面（長文載完後就是最後一頁），與畫面上捲到的位置無關。
+
+修正：網頁閱讀時，整頁 PNG（存檔與複製圖片共用）改為輸出目前完整可見的正文列，捲到圖片中間而沒有完整文字列時取畫面碰到的列，最多 23 列，再加上畫面上的固定頁尾（含本機百分比與目前顯示行範圍）。內容取自 Rust 已過濾的文章格線，不含尋找標示、選取、游標與圖片；終端分頁仍輸出站端 24 列。`article-output` 探針改為核對：在文章頂端時首列為文章第一列、末列為頁尾、PNG 高度等於輸出列數；捲到結尾後最後一列正文為文章最後一列。
+
+驗證：bin 單元測試 116 項通過、1 項原有 ignored；Clippy `-D warnings`、`cargo fmt --check` 與 docs 通過。依 CONTRIBUTING 只跑相關探針：`article-output` 通過；帳號遮罩探針（web／terminal）在匯出 PNG 前就以 0.5.0 起既有的「menu did not identify the visible account」失敗，未涵蓋本修改。合成探針用工具包事件，不是 OS 滑鼠或原生存檔對話框。輸出在 `.local/verification/screen-png-4f64871/`。實際 App 上的右鍵存檔尚待使用者確認。
+
+## 2026-11-27 0.5.1 已發佈
+
+`v0.5.1` 於 2026-11-27 發佈為 Latest Release，經過、run 與 asset 核對見 [發佈流程](../releases.md#051-發佈結果2026-11-27)。`develop` 改為 `0.6.0-dev.2`。實站長文載入中一次返回與其他平台實機驗收仍待使用者。
+
 ## 2026-11-27 長文載入中點一次返回即離開
 
 使用者回報有些文章用滑鼠點左側返回要按兩次才能離開（PTT 實站，滑鼠）。以合成探針重現：網頁閱讀的載入器送出下一頁後，站端回覆前 `input_pending` 為真，文章 output identity 因此失效，網頁閱讀上的點擊、游標與導覽全部被丟掉，沒有提示；長文載入時幾乎一直有下一頁在等回覆，所以第一下常被吃掉。即使點擊被接受，返回走站端導覽也會因「等待站端更新畫面」被拒絕。

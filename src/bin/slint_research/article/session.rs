@@ -536,6 +536,7 @@ impl ArticleSession {
             stamp.generation != view.generation || view.phase != Phase::Connected
         }) {
             self.cancel_command();
+            self.release_hold();
         }
         self.core.borrow_mut().update(view);
         self.reading_timing("cached", view);
@@ -569,8 +570,12 @@ impl ArticleSession {
             if self.destination_wait.borrow().is_none() && self.adjacent_request.get().is_none() {
                 self.cancel_command();
             }
+            let hold = self.ui.upgrade().is_some_and(|ui| {
+                ui.get_article_held()
+                    || self.adjacent_request.get().is_some() && ui.get_article_active()
+            });
             if let Some(view) = self.view.borrow().as_ref() {
-                view.hide();
+                if hold { view.hold() } else { view.hide() }
             }
         }
         if stale_packet {
@@ -913,6 +918,7 @@ impl ArticleSession {
                         self.next_paint.set(now + Duration::from_millis(250));
                     }
                 } else {
+                    self.release_hold();
                     let reused = self.terminal_shown.get() == Some(identity)
                         && self.terminal_size.get().is_some()
                         && !ui.get_frame_paint_pending()
@@ -936,6 +942,16 @@ impl ArticleSession {
                     }
                 }
             }
+        }
+        // Nothing more is coming: the station settled and drew no article.
+        if ui.get_article_held()
+            && self.adjacent_request.get().is_none()
+            && !view.input_pending
+            && !view.output_pending
+            && !self.core.borrow().dirty()
+            && !self.core.borrow().has_in_flight()
+        {
+            self.release_hold();
         }
         if self.focus_after_paint.get()
             && ui.get_article_active()
@@ -1018,6 +1034,14 @@ impl ArticleSession {
             self.notify.notify_one();
         }
         result
+    }
+    /// Drop a held article layer and show the terminal raster behind it.
+    pub(super) fn release_hold(&self) {
+        if self.ui.upgrade().is_some_and(|ui| ui.get_article_held())
+            && let Some(view) = self.view.borrow().as_ref()
+        {
+            view.hide();
+        }
     }
     fn cancel_command(&self) {
         self.page_epoch.set(None);

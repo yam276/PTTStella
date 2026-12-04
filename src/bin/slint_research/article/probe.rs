@@ -495,11 +495,20 @@ pub fn start(
             let flow = owner.flow().ok_or("page flow missing")?;
             require(
                 (owner.position(&flow) - expected_top).abs() < 0.01
-                    && ui
-                        .get_article_tiles()
-                        .row_data(0)
-                        .is_some_and(|tile| tile.y == 0.),
+                    && ui.get_article_tiles().iter().any(|tile| tile.y == 0.),
                 "PageDown missed the last complete text row before the image-aware edge",
+            )?;
+            // The image gap leaves a partial row at the bottom; it is drawn
+            // rather than left as a black band.
+            let tiles = ui.get_article_tiles();
+            let bottom = (0..tiles.row_count())
+                .filter_map(|index| tiles.row_data(index))
+                .map(|tile| tile.y + tile.height)
+                .fold(0f32, f32::max);
+            require(
+                (expected_top + viewport - f64::from(gap)) % f64::from(row) > 0.5
+                    && bottom >= last.body_height - 0.01,
+                "keyboard paging left the partial bottom row black",
             )?;
             verification::key(&ui, Key::PageUp);
             require(owner.row_anchor() == 0., "PageUp lost the overlap row")?;

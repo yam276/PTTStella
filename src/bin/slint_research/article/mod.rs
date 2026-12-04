@@ -261,6 +261,7 @@ impl ArticleView {
             }
         });
         ui.set_article_active(true);
+        ui.set_article_held(false);
         owner.resize();
         Ok(owner)
     }
@@ -330,6 +331,52 @@ impl ArticleView {
         (!self.free_scroll.get() && viewport >= f64::from(layout.row))
             .then(|| flow.whole_rows(self.position(flow), viewport))
     }
+    /// Article rows and pinned footer this view shows now, for the screen PNG.
+    /// Complete text rows only; a viewport inside an image falls back to the
+    /// rows it touches. `None` unless web reading shows `paint` itself.
+    pub fn screen_rows(&self, paint: &Paint) -> Option<(Range<usize>, pttstella::screen::Frame)> {
+        let ui = self.ui.upgrade()?;
+        if self.closed.get() || !ui.get_article_active() {
+            return None;
+        }
+        let source = self.source.borrow();
+        if (
+            source.generation,
+            source.frame.revision,
+            source.presentation,
+        ) != (paint.generation, paint.frame.revision, paint.presentation)
+        {
+            return None;
+        }
+        let layout = self.layout.get()?;
+        let flow = self.flow()?;
+        let top = self.position(&flow);
+        let viewport = f64::from(layout.body_height * layout.dpi);
+        let mut rows = flow.whole_rows(top, viewport);
+        if rows.is_empty() {
+            rows = flow.visible(top, viewport, 0);
+        }
+        let end = rows
+            .end
+            .min(rows.start + pttstella::export::ROWS - 1)
+            .min(paint.frame.rows.saturating_sub(1));
+        if rows.start >= end {
+            return None;
+        }
+        let reading = self.reading.borrow();
+        let display = footer::display(
+            &reading,
+            &flow,
+            layout.row,
+            top,
+            top + viewport,
+            self.whole_rows(&flow, layout),
+        );
+        Some((
+            rows.start..end,
+            footer::frame(&source.frame, &reading, display),
+        ))
+    }
     /// Numeric text anchor for the original uniform-row conformance workload.
     fn row_anchor(&self) -> f64 {
         let a = self.anchor.get();
@@ -394,7 +441,6 @@ impl ArticleView {
                 top: l.top * l.dpi,
                 body_height: l.body_height * l.dpi,
                 offset: self.position(&flow),
-                whole_rows: self.whole_rows(&flow, l),
                 flow,
                 line_width: l.width,
                 row: l.row,
@@ -614,10 +660,11 @@ impl ArticleView {
         let cached = self.row_cache.borrow();
         let top = self.position(&flow);
         let whole_rows = self.whole_rows(&flow, layout);
+        // Paging aligns to complete rows, but a row the body only partly
+        // shows is still drawn, so an image gap never leaves a black band.
         let tiles = key
             .rows
             .clone()
-            .filter(|row| whole_rows.as_ref().is_none_or(|rows| rows.contains(row)))
             .map(|row| {
                 let image = cached
                     .get(&row)
@@ -727,6 +774,7 @@ impl ArticleView {
         self.footer_key.set(None);
         if let Some(ui) = self.ui.upgrade() {
             ui.set_article_active(true);
+            ui.set_article_held(false);
         }
         self.resize();
         false
@@ -744,6 +792,15 @@ impl ArticleView {
         }
     }
     pub fn hide(&self) {
+        self.retire(false);
+    }
+    /// Retire like `hide`, but leave the last pixels on screen and inert while
+    /// an adjacent-article switch waits, so the stale terminal raster behind
+    /// it never flashes between the two articles.
+    pub fn hold(&self) {
+        self.retire(true);
+    }
+    fn retire(&self, hold: bool) {
         self.reply_index.borrow_mut().take();
         self.retire_paint();
         self.footer_key.set(None);
@@ -755,9 +812,12 @@ impl ArticleView {
         self.free_scroll.set(false);
         if let Some(ui) = self.ui.upgrade() {
             ui.set_article_active(false);
-            ui.set_article_tiles(ModelRc::default());
-            ui.set_article_footer(Image::default());
-            ui.set_reply_side_marks(ModelRc::default());
+            ui.set_article_held(hold);
+            if !hold {
+                ui.set_article_tiles(ModelRc::default());
+                ui.set_article_footer(Image::default());
+                ui.set_reply_side_marks(ModelRc::default());
+            }
         }
     }
     /// Superseded source packets stop painting without removing the focused
@@ -785,6 +845,7 @@ impl ArticleView {
         self.painted.take();
         if let Some(ui) = self.ui.upgrade() {
             ui.set_article_active(false);
+            ui.set_article_held(false);
             ui.set_article_tiles(ModelRc::default());
             ui.set_article_footer(Image::default());
         }
