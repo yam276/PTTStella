@@ -285,11 +285,14 @@ def visual_cpp_runtime():
 
 def windows(staging, stem, version, commit):
     import bundle_slint_windows
+    import bundle_windows
     import windows_installer
     mpv = windows_mpv(ROOT/'target/release-mpv')
     env = os.environ.copy()
     env['MPV_LIB_DIR'] = str(mpv)
     executable, skia_license = build(env)
+    # Explorer, shortcuts, Setup's uninstall entry and the window icon all read group icon 1.
+    bundle_windows.verify_icon(executable)
     package = staging/stem
     package.mkdir()
     shutil.copy2(executable, package/'pttstella.exe')
