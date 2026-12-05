@@ -383,10 +383,13 @@ export component PanelCombo inherits Rectangle {
         text: root.value; color: root.available ? PanelTheme.text : #9eabb9;
         font-size: 14px; vertical-alignment: center; overflow: elide;
     }
-    Text {
-        x: parent.width - 26px; width: 18px;
-        text: "▾"; color: PanelTheme.muted; font-size: 12px;
-        horizontal-alignment: center; vertical-alignment: center;
+    // Drawn: the bundled CJK font has no "▾", and Windows showed a box.
+    Path {
+        x: parent.width - 23px; y: (parent.height - 12px) / 2; width: 12px; height: 12px;
+        viewbox-width: 24; viewbox-height: 24;
+        commands: "M 6 9 L 12 15 L 18 9";
+        fill: transparent; stroke: PanelTheme.muted; stroke-width: 1.5px;
+        stroke-line-cap: round; stroke-line-join: round;
     }
     trigger := FocusScope {
         enabled: root.available;

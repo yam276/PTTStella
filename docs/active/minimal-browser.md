@@ -1,5 +1,19 @@
 # PTTStella 最簡 terminal 計畫
 
+## 2026-12-05 Windows 文章捲動拖沓與展圖箭頭方框
+
+使用者回報 Windows 版捲動不靈敏、很多元件跟不上而有拖沓感，以及圖片連結展開按鈕的向下箭頭變成方框。
+
+捲動：網頁閱讀移動時先在 publish 更新捲軸與推文側標，正文列、展開圖片與展圖箭頭要到下一個 timer 回合的繪製才更新。macOS 的重繪對齊螢幕更新，兩者通常落在同一幀；Windows 會在兩個回合之間先畫一幀，0.5.3 的滾輪緩動每 8 ms 移動一次，元件持續錯位。每次繪製也都建立新的正文列 model，展開圖片每步改寫位置欄位，renderer 因此每幀重新複製、掃描並上傳全部列圖與圖片，Windows 使用的 OpenGL 路徑尤其吃重。`d3a7804` 讓捲動只移動錨點，捲軸、側標與繪製在同一個 timer 回合一起發布；正文列改為依列號排序的滑動視窗，座標相對捲動原點，每步只改一個共用位移，只有進出視窗的列與圖片更新 model；展開圖片在原點附近固定範圍裁切，圖片與箭頭依最後一次繪製的位置。契約見 [滑鼠導覽](../navigation.md)。
+
+箭頭：內建 Noto Sans CJK TC 沒有 U+25BE「▾」（「✓」「−」都有），Windows 找不到替代字型而顯示方框，macOS 由系統字型補上。`a7b81f7` 把展圖箭頭、已展開勾號與設定下拉選單的箭頭改為向量路徑。
+
+驗證（macOS arm64，合成資料）：滑動視窗單元測試 1 項；文章視窗探針新增捲動在繪製前不發布捲軸與位移、繪製後兩者一起移動，以及保留列的 model 項目不被替換兩項檢查。依同一回合發布的語意，探針改為等到該次繪製才讀位置（session 探針 5 處、捲軸按壓 2 處）。輸入、輸出、全文、長文、分段、終端翻頁、卡住、返回、尋找、貼上、保活、內容選單、工具、媒體、行內圖片、兩種即時推文、回覆導覽、兩種擷取與 shell 探針通過；inline 選單 `all` 與帳號動作為 0.5.1 以來的既有失敗，訊息相同；換篇探針 7 次中 2 次以既有訊息「article switch showed the terminal raster between articles」失敗，與改動前的間歇率相當。以 `--opengl-renderer` 跑文章視窗與行內圖片探針通過，截圖放大確認向量箭頭與勾號。docs、rustfmt、Clippy `-D warnings`（native-player-probe）與 bin 測試 120 項通過。沒有在 Windows 量測幀時間；Windows 實機的捲動手感與箭頭外觀待使用者確認。輸出在 `.local/verification/scroll-frame/`。
+
+## 2026-12-05 0.5.3 已發佈
+
+`v0.5.3` 於 2026-12-05 發佈為 Latest Release，經過、run 與 asset 核對見 [發佈流程](../releases.md#053-發佈結果2026-12-05)。`develop` 改為 `0.6.0-dev.4`。Windows 圖示與滑鼠滾輪手感待使用者實機確認；文章換篇探針間歇露出終端畫面（0.5.2 已存在）待追查。
+
 ## 2026-12-05 Windows 圖示與存檔鎖等待
 
 使用者回報 Windows 版沒有 icon。0.5.0 改用 Slint 後，`build.rs` 仍只在 Dioxus 的 `desktop` feature 編入 ICO 資源，發佈的 `pttstella.exe` 沒有圖示；winit 註冊視窗類別時也不帶圖示，標題列與工作列只能顯示系統預設。`66bf5e8` 讓 `slint-research` 一併編入同一份七尺寸 ICO（group icon 1），Windows 啟動時以 winit 從該資源設定視窗與工作列圖示，Windows 打包在 exe 缺圖示或與 ICO 不符時停止。[verify run 47470743988](https://github.com/yam276/PTTStella/actions/runs/47470743988)（`66bf5e8`）四平台通過，含 Windows 的 Clippy 編譯與打包圖示檢查；實際檔案總管、捷徑、標題列與工作列外觀待使用者在 Windows 實機確認。

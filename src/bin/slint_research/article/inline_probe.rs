@@ -30,10 +30,20 @@ pub(super) fn picture(ui: &TerminalWindow, index: i32) -> Result<slint::LogicalP
         .filter_map(|n| model.row_data(n))
         .find(|a| a.index == index)
         .ok_or("inline picture not visible")?;
+    let (top, bottom) = shown(ui, &p);
     Ok(slint::LogicalPosition::new(
         ui.get_terminal_origin_x() + p.x + p.width / 2.,
-        ui.get_terminal_origin_y() + ui.get_article_top() + p.y + p.height / 2.,
+        ui.get_terminal_origin_y() + ui.get_article_top() + (top + bottom) / 2.,
     ))
+}
+/// Body-relative span of a picture the article body shows. Its box is
+/// relative to the scroll origin and may extend past the clipped body.
+pub(super) fn shown(ui: &TerminalWindow, p: &crate::InlinePicture) -> (f32, f32) {
+    let top = p.y - ui.get_article_scroll_shift();
+    (
+        top.max(0.),
+        (top + p.height).min(ui.get_article_body_height()),
+    )
 }
 pub(super) fn click(ui: &TerminalWindow, position: slint::LogicalPosition) {
     ui.window().dispatch_event(Event::PointerMoved { position });
@@ -268,8 +278,9 @@ pub fn start(
             // The blank sides of an expanded image navigate as the text rows
             // beside them (2026-11-26 report): Back within the left 17
             // columns, page halves elsewhere. The gap still has no text cell.
+            let (shown_top, shown_bottom) = shown(&ui, &tile);
             let side_y =
-                ui.get_terminal_origin_y() + ui.get_article_top() + tile.y + tile.height / 2.;
+                ui.get_terminal_origin_y() + ui.get_article_top() + (shown_top + shown_bottom) / 2.;
             let line = ui.get_article_line_width();
             let text_left = ((ui.get_view_width() - line) / 2.).max(0.) - ui.get_article_offset_x();
             for (x, back) in [
@@ -302,7 +313,10 @@ pub fn start(
             let dpi = ui.window().scale_factor();
             for (x, color) in [(16., [255, 0, 0, 255]), (48., [0, 0, 255, 255])] {
                 let sx = ((ui.get_terminal_origin_x() + tile.x + x) * dpi).round() as usize;
-                let sy = ((ui.get_terminal_origin_y() + ui.get_article_top() + tile.y + 16.) * dpi)
+                let sy = ((ui.get_terminal_origin_y() + ui.get_article_top() + tile.y
+                    - ui.get_article_scroll_shift()
+                    + 16.)
+                    * dpi)
                     .round() as usize;
                 let offset = (sy * shot.width() as usize + sx) * 4;
                 require(
@@ -667,7 +681,8 @@ async fn verify_keys(
             let dpi = ui.window().scale_factor();
             let x = ((ui.get_terminal_origin_x() + png.x + png.width * fraction) * dpi).round()
                 as usize;
-            let y = ((ui.get_terminal_origin_y() + ui.get_article_top() + png.y + png.height / 2.)
+            let (top, bottom) = shown(ui, &png);
+            let y = ((ui.get_terminal_origin_y() + ui.get_article_top() + (top + bottom) / 2.)
                 * dpi)
                 .round() as usize;
             let offset = (y * shot.width() as usize + x) * 4;
