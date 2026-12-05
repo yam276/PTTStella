@@ -163,3 +163,59 @@ fn shared_long_workload_keeps_837_rows_and_historical_leading_ink_reset() {
     assert!(replay::long_load_page(0, Some("http://127.0.0.1:9")).is_err());
     assert!(replay::full_load_page(21, Some("http://127.0.0.1:9")).is_err());
 }
+
+#[test]
+fn sliding_tiles_keep_retained_entries_and_rebuild_disjoint_windows() {
+    // Fresh Rc per call: a retained entry keeps its pointer, a replaced one
+    // does not, the same identity the renderer's image cache relies on.
+    let item = |row: usize| Ok::<_, ()>(Rc::new(row));
+    let model = VecModel::default();
+    let mut held = 0..0;
+    slide(&model, &mut held, 5..10, item).unwrap();
+    let first: Vec<_> = model.iter().collect();
+    assert_eq!(
+        first.iter().map(|r| **r).collect::<Vec<_>>(),
+        [5, 6, 7, 8, 9]
+    );
+
+    slide(&model, &mut held, 7..13, item).unwrap();
+    let moved: Vec<_> = model.iter().collect();
+    assert_eq!(held, 7..13);
+    assert_eq!(
+        moved.iter().map(|r| **r).collect::<Vec<_>>(),
+        [7, 8, 9, 10, 11, 12]
+    );
+    assert!(
+        moved[..3]
+            .iter()
+            .zip(&first[2..])
+            .all(|(a, b)| Rc::ptr_eq(a, b))
+    );
+
+    slide(&model, &mut held, 4..9, item).unwrap();
+    let back: Vec<_> = model.iter().collect();
+    assert_eq!(
+        back.iter().map(|r| **r).collect::<Vec<_>>(),
+        [4, 5, 6, 7, 8]
+    );
+    assert!(Rc::ptr_eq(&back[3], &moved[0]) && Rc::ptr_eq(&back[4], &moved[1]));
+
+    // A changed entry is replaced in place; a disjoint window is rebuilt.
+    slide(&model, &mut held, 4..9, |row| {
+        Ok::<_, ()>(Rc::new(row * 10))
+    })
+    .unwrap();
+    assert_eq!(
+        model.iter().map(|r| *r).collect::<Vec<_>>(),
+        [40, 50, 60, 70, 80]
+    );
+    slide(&model, &mut held, 20..22, item).unwrap();
+    assert_eq!((held.clone(), model.row_count()), (20..22, 2));
+
+    // A failed item leaves the caller to clear; an empty window is empty.
+    assert!(slide(&model, &mut held, 21..24, |_| Err::<Rc<usize>, _>(())).is_err());
+    let mut empty = 0..0;
+    let cleared = VecModel::<Rc<usize>>::default();
+    slide(&cleared, &mut empty, 3..3, item).unwrap();
+    assert_eq!(cleared.row_count(), 0);
+}

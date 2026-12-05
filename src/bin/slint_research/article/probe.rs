@@ -70,6 +70,43 @@ pub fn start(
                 (owner.row_anchor() - 0.25).abs() < 0.001,
                 "small wheel delta did not move immediately",
             )?;
+            // A scroll publishes with its paint, so no frame shows the bar
+            // ahead of the text, and rows that stay keep their model entry:
+            // the renderer reuses their images and only the shift moves.
+            wait(
+                || owner.geometry().is_some(),
+                "small wheel delta was not painted",
+            )
+            .await?;
+            let offset = ui.get_article_offset_y();
+            let shift = ui.get_article_scroll_shift();
+            let rows = owner.tile_rows.borrow().clone();
+            let held = ui.get_article_tiles().iter().collect::<Vec<_>>();
+            scroll(0.25);
+            require(
+                ui.get_article_offset_y() == offset && ui.get_article_scroll_shift() == shift,
+                "scroll published ahead of its paint",
+            )?;
+            wait(
+                || owner.geometry().is_some(),
+                "second small wheel delta was not painted",
+            )
+            .await?;
+            require(
+                ui.get_article_offset_y() > offset
+                    && (ui.get_article_scroll_shift() - shift - 0.25 * layout.line_height()).abs()
+                        < 0.01,
+                "scroll did not move the bar and the text together",
+            )?;
+            let moved = owner.tile_rows.borrow().clone();
+            let tiles = ui.get_article_tiles();
+            require(
+                moved.start.max(rows.start) < moved.end.min(rows.end)
+                    && (moved.start.max(rows.start)..moved.end.min(rows.end)).all(|row| {
+                        tiles.row_data(row - moved.start).as_ref() == held.get(row - rows.start)
+                    }),
+                "scroll step replaced retained tile rows",
+            )?;
             verification::key(&ui, Key::Home);
             scroll(3.);
             verification::key(&ui, Key::Home);
@@ -95,6 +132,9 @@ pub fn start(
                 owner.row_anchor() > 100.,
                 "native vertical scrollbar did not move",
             )?;
+            // The bar publishes with the paint in the same event-loop turn;
+            // a real press on the moved thumb always comes after that turn.
+            wait(|| owner.geometry().is_some(), "track click was not painted").await?;
             let before = owner.row_anchor();
             let thumb = (layout.body_height * layout.body_height
                 / (owner.rows.get() as f32 * layout.line_height()))
@@ -126,6 +166,7 @@ pub fn start(
                 (owner.row_anchor() - expected_drag).abs() < 0.01,
                 "thumb drag did not keep grab offset",
             )?;
+            wait(|| owner.geometry().is_some(), "thumb drag was not painted").await?;
             let held = owner.row_anchor();
             let top = (layout.body_height - thumb) * held as f32 / layout.maximum() as f32;
             let held_position = slint::LogicalPosition::new(
@@ -470,12 +511,18 @@ pub fn start(
                 .ok_or("gap raster key missing")?
                 .rows
                 .clone();
+            let gap_shift = f64::from(ui.get_article_scroll_shift());
             for (index, text_row) in painted_rows.enumerate() {
                 let tile = gap_model.row_data(index).ok_or("gap tile missing")?;
                 let expected = (gap_flow.top(text_row) as f64 - owner.position(&gap_flow))
                     / f64::from(last.dpi);
                 require(
-                    (f64::from(tile.y) - expected).abs() < 0.001,
+                    (f64::from(tile.y) - gap_shift - expected).abs() < 0.001,
+                    "tile was not placed at its row",
+                )?;
+                require(
+                    f64::from(tile.y.abs())
+                        <= super::SCROLL_REBASE + f64::from(last.body_height) * 2.,
                     "tile used document-global float coordinates",
                 )?;
             }
@@ -530,7 +577,10 @@ pub fn start(
             let flow = owner.flow().ok_or("page flow missing")?;
             require(
                 (owner.position(&flow) - expected_top).abs() < 0.01
-                    && ui.get_article_tiles().iter().any(|tile| tile.y == 0.),
+                    && ui
+                        .get_article_tiles()
+                        .iter()
+                        .any(|tile| (tile.y - ui.get_article_scroll_shift()).abs() < 0.001),
                 "PageDown missed the last complete text row before the image-aware edge",
             )?;
             // The image gap leaves a partial row at the bottom; it is drawn
@@ -538,7 +588,7 @@ pub fn start(
             let tiles = ui.get_article_tiles();
             let bottom = (0..tiles.row_count())
                 .filter_map(|index| tiles.row_data(index))
-                .map(|tile| tile.y + tile.height)
+                .map(|tile| tile.y - ui.get_article_scroll_shift() + tile.height)
                 .fold(0f32, f32::max);
             require(
                 (expected_top + viewport - f64::from(gap)) % f64::from(row) > 0.5
@@ -556,7 +606,7 @@ pub fn start(
             require(
                 ui.get_article_tiles()
                     .row_data(0)
-                    .is_some_and(|tile| tile.y < 0.),
+                    .is_some_and(|tile| tile.y - ui.get_article_scroll_shift() < 0.),
                 "wheel scroll hid the partial leading row",
             )?;
             owner.set_gaps(Vec::new())?;
