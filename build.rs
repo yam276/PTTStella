@@ -65,7 +65,8 @@ fn main() -> std::io::Result<()> {
         std::path::Path::new(&output).join("third-party-notices.txt"),
         notices,
     )?;
-    #[cfg(feature = "desktop")]
+    // Group icon 1 serves Explorer, shortcuts and the Slint window/taskbar icon.
+    #[cfg(any(feature = "desktop", feature = "slint-research"))]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         println!("cargo:rerun-if-changed=assets/icons/pttstella.ico");
         winresource::WindowsResource::new()

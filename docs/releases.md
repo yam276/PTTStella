@@ -199,3 +199,15 @@ macOS arm64 實機已安裝並使用過同一批修正的本機測試版（`ec91
 macOS arm64 實機已安裝並使用過 `d5a2ac7`、`d9a9264` 測試版（0.6.0-dev.2），使用者回報輸出圖片、推文翻頁與換篇三項正常。Windows、Intel Mac 與 Linux 的實機驗收仍未執行，與 0.5.1 相同。發佈前檢查：`git diff --check`、core、docs、tooling 189 項、lib／bin／multi_instance（403／116／10 項）與 Clippy `-D warnings` 通過；本機沒有 `actionlint`，記為未執行，workflow 自 0.5.1 未改動。在發佈提交 `63a27f7` 上跑完整合成視窗探針組 27 項，25 項通過；inline 選單 `all`（「all-from-zero action missing」）與帳號動作（「menu did not identify the visible account」）失敗，訊息與 0.5.1 發佈前的既有失敗相同。輸出在 `.local/verification/release-0.5.2-prep/`。
 
 合併前使用者要求先跑 `cargo audit` 與過時檢查。`cargo audit`（advisory DB 2026-12-03）回報 6 項漏洞：rustls-webpki、webpki-root-certs、url、rsa（經 russh）、curve25519-dalek 與 cookie（只在 Dioxus 路徑）。`d2958df` 把 `url` 改為 `=2.5.9`、`russh` 改為 `=0.65.4`（帶入正式版 rsa 0.10.0），其餘以 `cargo update` 升修補版；之後 `cargo audit` 為 0 項漏洞，剩 19 項間接套件的不再維護／unsound／yanked 警告。Release notes 加一行相依套件安全修補。在 `d2958df` 上重跑 diff check、docs、core、tooling 189 項、Slint 依賴檢查、lib／bin／multi_instance（403／116／10 項，含 5 項 SSH 測試）與 Clippy，全部通過；完整探針組 27 項仍為 25 項通過，失敗的仍是上述兩項既有案例，輸出在 `probes-deps/`。slint 1.19、skia-safe、tokio-tungstenite、keyring、windows、zbus 等大版本更新留待發佈後處理。
+
+## 0.5.2 發佈結果（2026-12-04）
+
+Release PR [#14](https://github.com/yam276/PTTStella/pull/14) 的 Release PR policy 與 [verify run 47301421755](https://github.com/yam276/PTTStella/actions/runs/47301421755)（`ce8ce45`，四平台）通過後，以一般 merge commit `97fb1078e46cecc7501dea2045244dab6fd6c790` 合併，其 Git tree 與 `ce8ce45` 相同。正式 [47307395190](https://github.com/yam276/PTTStella/actions/runs/47307395190) 第 1 次嘗試的 Windows x64 在 `multi_instance` 失敗：兩個跨程序案例的子程序等共用存檔鎖超過 1 秒，回報「其他視窗正在保存資料，請稍後再試。」；其他三平台成功，publish 跳過，沒有建立 tag 或 Release。存檔程式自 0.5.1 未變，同一 tree 的 verify run 在 Windows 通過，判定為 runner 時序抖動，只重跑失敗 job；第 2 次嘗試的 Windows 打包與 publish 成功，建立指向該合併提交的 `v0.5.2` tag 及 Latest Release，公開 Windows Setup／portable ZIP、兩個 macOS 的 DMG／ZIP、Linux DEB／tar.gz、各平台 `-sources.tar` 與 `SHA256SUMS`；`SHA256SUMS` 與 GitHub 記錄的 12 個 asset digest 一致，公開說明使用 v0.5.2 中英文件。1 秒鎖等待在 Windows CI 偶發逾時，留待後續處理。
+
+main 已整合回 `develop`（`f7b702d`），`develop` 改為 `0.6.0-dev.3`；依新的版號清理規則，第一次以新版號編譯前應清掉本 crate 舊版產物，這次 `target` 已在發佈前整個清空，沒有可清的舊版產物。
+
+## 0.5.3 發佈準備（2026-12-05）
+
+使用者要求發佈 0.5.3。`develop` 自 0.5.2 起的使用者可見修正：Windows 版 exe、捷徑、標題列與工作列的 App 圖示（`66bf5e8`）、網頁閱讀滑鼠滾輪每格平滑捲動（`d9bc299`），以及跨視窗存檔鎖等待由 1 秒放寬到 5 秒（`7f9e962`）；另含版號變更清理規則（`5f86d09`）。`6649d75` 把 `Cargo.toml`／`Cargo.lock`、README、版本與狀態徽章改為正式版 `0.5.3`，新增 [v0.5.3 release notes](release-notes/v0.5.3.md)。依版號清理規則，改版號時 `target` 已不存在，沒有舊版本 crate 產物可清。
+
+發佈前在 macOS arm64 對 `6649d75` 檢查：`git diff --check`、core、docs、tooling 189 項、lib／bin／multi_instance（403／119／10 項）與 Clippy `-D warnings` 通過；`cargo audit` 為 0 項漏洞、19 項既有警告；本機沒有 `actionlint`，記為未執行，workflow 自 0.5.1 未改動。Windows 圖示與鎖等待已由 [verify run 47470743988](https://github.com/yam276/PTTStella/actions/runs/47470743988)（`66bf5e8`）在 Windows 編譯與打包圖示檢查通過，實機外觀待使用者確認。完整合成視窗探針組 27 項中 24 項通過：inline 選單 `all` 與帳號動作為 0.5.1 以來的既有失敗；文章換篇探針間歇回報「article switch showed the terminal raster between articles」，在 `6649d75` 共 7 次中 3 次失敗，以暫時 worktree 編出的 0.5.2（`97fb107`）6 次中 1 次以相同訊息失敗，判定為 0.5.2 已存在的間歇換篇露出終端畫面，不是本版改動造成，留待後續追查。輸出在 `.local/verification/release-0.5.3-prep/`。

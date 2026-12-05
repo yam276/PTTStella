@@ -686,6 +686,23 @@ fn main() -> Result<(), Box<dyn Error>> {
     )
 }
 
+/// winit registers its window class without an icon, so Windows shows the
+/// generic one in the title bar and taskbar. Reuse the multi-size group icon 1
+/// that build.rs embeds; a missing resource keeps the system icon.
+#[cfg(target_os = "windows")]
+fn with_windows_icon(
+    attributes: slint::winit_030::winit::window::WindowAttributes,
+) -> slint::winit_030::winit::window::WindowAttributes {
+    use slint::winit_030::winit::{
+        platform::windows::{IconExtWindows, WindowAttributesExtWindows},
+        window::Icon,
+    };
+    let icon = || Icon::from_resource(1, None).ok();
+    attributes
+        .with_window_icon(icon())
+        .with_taskbar_icon(icon())
+}
+
 fn run(
     options: Options,
     frame: Frame,
@@ -772,6 +789,8 @@ fn run(
                 .with_winit_event_loop_builder(builder)
                 .with_winit_window_attributes_hook(|attributes| attributes.with_active(false));
         }
+        #[cfg(target_os = "windows")]
+        let selector = selector.with_winit_window_attributes_hook(with_windows_icon);
         selector
     };
     if options.renderer == RenderBackend::Software {

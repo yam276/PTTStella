@@ -298,7 +298,8 @@ fn busy_transaction_is_bounded_and_a_process_exit_releases_the_kernel_lock() {
     wait(&root.join("ready-a"));
     let at = Instant::now();
     assert!(store.save_from(&base, base.clone()).is_err());
-    assert!(at.elapsed() < Duration::from_secs(3));
+    // The busy wait is five seconds; allow scheduling slack, never an unbounded hang.
+    assert!(at.elapsed() < Duration::from_secs(10));
     assert!(!root.join("settings.json").exists());
     drop(child);
     store.save_from(&base, base.clone()).unwrap();

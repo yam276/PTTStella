@@ -61,6 +61,14 @@ cargo clean --release --target-dir <已核對的本 repo target 絕對路徑>
 使用者於2026-11-09要求清理已測且被取代的artifacts，2026-11-10補充要求持續復用編譯中間檔。Slint每批盤點交付及一次性輸出，固定Cargo cache跨批保留；最新指示取代先前每批清空target的規則：
 
 - 日常實作沿用同一worktree及固定target，Cargo自行依feature／target／profile管理中間檔；保留可復用cache並記用途／大小，不因批次完成或暫時沒有open files就full clean。只清已退役、失效或確定不再需要的輸出。
+- 版號變更即淘汰舊版的本 crate 編譯資料：`Cargo.toml` 的 package 版號改變（發佈準備改正式版、發佈後恢復或遞增 dev 版）後，第一次以新版號編譯前，先確認本 repo 沒有活動的 Cargo／rustc／probe 程序，再於 repo root 執行下列原生命令，清掉所有 feature 組合與 lib／bin／測試的舊版 pttstella 產物及 incremental 目錄。第三方依賴（含 vendored crate）快取保留，新版只重編本 crate。仍需舊版 binary 時，先把它另存 target 外再清。依上列格式記錄 Cargo 宣告量、`du` 與 `df` 前後。
+
+```text
+cargo clean -p pttstella --profile dev --target-dir <已核對的本 repo target 絕對路徑>
+cargo clean -p pttstella --release --target-dir <已核對的本 repo target 絕對路徑>
+```
+
+  2026-12-04 盤點時 `target` 已達 36 GB：38 份不同 feature／目標／版號的 pttstella 產物各帶完整 debuginfo（macOS 保留大量 `.o`），第三方快取只約 9 GB；上述指令移除後 `du` 降到約 9.1 GB。
 - 即時清理或交接時也盤點固定cache，但依最新復用指示保留後續需要的中間檔；優先移除舊App／ZIP、重複解壓與一次性環境。來源相同直接重用binary，來源變更才增量重編；必要交付另存target外。清理不等於驗收通過，不提前刪掉唯一待驗交付。
 - 只保留每個仍有必要的平台／執行配置的最新候選包，不為每個功能階段各保留一份 App。新候選涵蓋舊功能後，清掉已測舊包；尚缺平台驗收的唯一交付可以保留並說明。不得以測試包副本充當唯一來源備份。
 - 歷次證據保留來源 commit／patch、binary hash、必要結果、最小重現資料與獨特失敗紀錄。舊 bundle 的 launcher／plist／授權／資源可以壓成小型紀錄；不再把完整可重建 executable／dylib 一起存進每階段的證據目錄。來源、原始 assets、使用者資料、已安裝工具與 registry cache 仍保護。

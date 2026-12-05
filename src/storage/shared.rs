@@ -85,7 +85,10 @@ fn lock(path: PathBuf) -> Result<File, String> {
     // The sidecar is never unlinked: replacing the JSON cannot replace the lock
     // inode, and a process exit releases the kernel lock without stale leases.
     let file = options.open(path).map_err(|e| e.to_string())?;
-    let deadline = Instant::now() + Duration::from_secs(1);
+    // A holder normally finishes in milliseconds, but Windows file scanning can
+    // stretch the backed-up replace past a second; stay bounded without
+    // reporting that ordinary wait as another window being busy.
+    let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(file),

@@ -10,6 +10,7 @@ pub mod session;
 pub mod session_probe;
 #[cfg(test)]
 mod tests;
+mod wheel;
 
 use crate::{
     ArticleTile, TerminalWindow,
@@ -24,13 +25,13 @@ use pttstella::{
     screen::Screen,
     settings::DisplaySettings,
 };
-use slint::{ComponentHandle, Image, ModelRc, Timer, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, Timer, TimerMode, VecModel};
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
     ops::Range,
     rc::Rc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -90,6 +91,9 @@ pub struct ArticleView {
     row_cache: RefCell<BTreeMap<usize, Image>>,
     row_raster_count: Cell<usize>,
     timer: Timer,
+    /// In-flight wheel glide; its timer stops with the glide or this view.
+    glide: Cell<Option<wheel::Glide>>,
+    glide_timer: Timer,
     closed: Cell<bool>,
     raster_count: Cell<usize>,
     reply_index: RefCell<ReplyIndex>,
@@ -173,6 +177,8 @@ impl ArticleView {
             row_cache: RefCell::new(BTreeMap::new()),
             row_raster_count: Cell::new(0),
             timer: Timer::default(),
+            glide: Cell::new(None),
+            glide_timer: Timer::default(),
             closed: Cell::new(false),
             raster_count: Cell::new(0),
             reply_index: RefCell::new(None),
@@ -187,6 +193,7 @@ impl ArticleView {
                 if !owner.allowed() || !delta.is_finite() {
                     return;
                 }
+                owner.stop_glide();
                 if horizontal {
                     if let Some(layout) = owner.layout.get() {
                         owner.x.set(
@@ -199,6 +206,10 @@ impl ArticleView {
                     owner.move_from_input(ReadingMove::Scroll(-f64::from(delta)));
                 }
             }
+        });
+        ui.on_article_wheel({
+            let owner = owner.clone();
+            move |delta| owner.wheel(-f64::from(delta))
         });
         ui.on_article_navigate({
             let owner = owner.clone();
@@ -229,6 +240,7 @@ impl ArticleView {
                 let Some(layout) = owner.layout.get() else {
                     return;
                 };
+                owner.stop_glide();
                 let fraction = fraction.clamp(0., 1.);
                 if vertical {
                     if let Some(flow) = owner.flow() {
@@ -297,6 +309,11 @@ impl ArticleView {
         let (Some(layout), Some(flow)) = (self.layout.get(), self.flow()) else {
             return false;
         };
+        if matches!(movement, ReadingMove::Key(_)) {
+            // Keys land on row and page positions; a wheel glide must not drift them.
+            self.stop_glide();
+        }
+        let at_edge = self.at_edge(&flow, layout, movement);
         let anchor = self.position(&flow);
         let viewport = f64::from(layout.body_height * layout.dpi);
         let maximum = flow.maximum(viewport);
@@ -312,10 +329,84 @@ impl ArticleView {
             },
         };
         self.move_viewport(target, matches!(movement, ReadingMove::Scroll(_)));
+        at_edge
+    }
+    /// The movement's direction is already at the reading edge.
+    fn at_edge(&self, flow: &Flow, layout: Layout, movement: ReadingMove) -> bool {
+        let anchor = self.position(flow);
         match movement.station_intent() {
             Intent::First | Intent::PreviousPage => anchor <= 0.01,
-            _ => maximum - anchor <= 0.01,
+            _ => flow.maximum(f64::from(layout.body_height * layout.dpi)) - anchor <= 0.01,
         }
+    }
+    /// Vertical wheel travel in logical px, positive downwards. Discrete
+    /// notches glide; trackpad deltas, reduced motion and a notch that starts
+    /// at the reading edge keep the immediate move and its edge request.
+    fn wheel(self: &Rc<Self>, amount: f64) {
+        if !self.allowed() || !amount.is_finite() || amount == 0. {
+            return;
+        }
+        let (Some(layout), Some(flow)) = (self.layout.get(), self.flow()) else {
+            return;
+        };
+        let reduced = self
+            .ui
+            .upgrade()
+            .is_none_or(|ui| ui.get_tools_reduced_motion());
+        let gliding = self.glide.get();
+        if reduced
+            || (gliding.is_none()
+                && (amount.abs() < wheel::SMOOTH_MIN
+                    || self.at_edge(&flow, layout, ReadingMove::Scroll(amount))))
+        {
+            self.stop_glide();
+            self.move_from_input(ReadingMove::Scroll(amount));
+            return;
+        }
+        let mut glide = gliding.unwrap_or_else(|| wheel::Glide::new(Instant::now()));
+        glide.add(amount);
+        self.glide.set(Some(glide));
+        if gliding.is_none() {
+            let owner = Rc::downgrade(self);
+            self.glide_timer
+                .start(TimerMode::Repeated, wheel::FRAME, move || {
+                    if let Some(owner) = owner.upgrade() {
+                        owner.glide_step();
+                    }
+                });
+            self.glide_step();
+        }
+    }
+    fn glide_step(self: &Rc<Self>) {
+        let Some(mut glide) = self.glide.get() else {
+            self.glide_timer.stop();
+            return;
+        };
+        let (Some(layout), Some(flow)) = (self.layout.get(), self.flow()) else {
+            self.stop_glide();
+            return;
+        };
+        if !self.allowed() {
+            self.stop_glide();
+            return;
+        }
+        let (step, done) = glide.step(Instant::now());
+        let movement = ReadingMove::Scroll(step);
+        // Travel left over at the edge is dropped: only a notch that starts
+        // there asks the station for more, as without the glide.
+        let blocked = step != 0. && self.at_edge(&flow, layout, movement);
+        if done || blocked {
+            self.stop_glide();
+        } else {
+            self.glide.set(Some(glide));
+        }
+        if step != 0. && !blocked {
+            self.move_reading(movement);
+        }
+    }
+    fn stop_glide(&self) {
+        self.glide.set(None);
+        self.glide_timer.stop();
     }
     fn flow(&self) -> Option<Rc<Flow>> {
         self.flow.borrow().clone()
@@ -747,21 +838,25 @@ impl ArticleView {
         }
         let previous_scope = self.scope.replace(Some(scope));
         if previous_scope != Some(scope) {
-            self.anchor.set(
-                if let Some(previous) = previous_scope
-                    && (previous.0, previous.1, previous.2) == (scope.0, scope.1, scope.2)
-                    && scope.3 < previous.3
-                {
-                    // Keep the same source row when a verified page is prepended.
-                    let anchor = self.anchor.get();
-                    Anchor {
-                        row: anchor.row + previous.3 - scope.3,
-                        within: anchor.within,
-                    }
-                } else {
-                    Anchor::default()
-                },
-            );
+            let kept = if let Some(previous) = previous_scope
+                && (previous.0, previous.1, previous.2) == (scope.0, scope.1, scope.2)
+                && scope.3 < previous.3
+            {
+                // Keep the same source row when a verified page is prepended.
+                let anchor = self.anchor.get();
+                Some(Anchor {
+                    row: anchor.row + previous.3 - scope.3,
+                    within: anchor.within,
+                })
+            } else {
+                None
+            };
+            // A glide belongs to the article it started in; a prepended page
+            // keeps the anchor, so the remaining travel still applies.
+            if kept.is_none() {
+                self.stop_glide();
+            }
+            self.anchor.set(kept.unwrap_or_default());
             self.free_scroll.set(false);
             self.gaps.borrow_mut().clear();
             self.x.set(0.);
@@ -801,6 +896,7 @@ impl ArticleView {
         self.retire(true);
     }
     fn retire(&self, hold: bool) {
+        self.stop_glide();
         self.reply_index.borrow_mut().take();
         self.retire_paint();
         self.footer_key.set(None);
@@ -836,6 +932,7 @@ impl ArticleView {
     }
     pub fn finish(&self) {
         self.closed.set(true);
+        self.stop_glide();
         self.flow.replace(None);
         self.gaps.borrow_mut().clear();
         self.timer.stop();

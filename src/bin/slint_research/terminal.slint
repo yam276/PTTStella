@@ -331,6 +331,7 @@ export component TerminalWindow inherits Window {
     in property <bool> article-load-next-segment;
     in property <string> article-load-status;
     callback article-scroll(float,bool);
+    callback article-wheel(float);
     callback article-navigate(int);
     callback article-scroll-to(bool,float);
     callback article-zoom-request(float);
@@ -812,6 +813,7 @@ export component TerminalWindow inherits Window {
                     context-pointer(kind,x,y,shift) => { root.pointer-shift = shift; root.context-pointer(kind,x,y); }
                     layout-changed => { root.article-layout-changed(); }
                     scroll(delta,horizontal) => { root.article-scroll(delta,horizontal); }
+                    wheel-scroll(delta) => { root.article-wheel(delta); }
                     navigate(code) => { root.article-navigate(code); }
                     scroll-to(vertical,fraction) => { root.article-scroll-to(vertical,fraction); }
                     zoom-request(delta) => { root.article-zoom-request(delta); }
