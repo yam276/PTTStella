@@ -399,7 +399,7 @@ pub fn start(
                 let tiles = ui.get_article_tiles();
                 let tile_details=tiles.iter().map(|t| {
                     let pixels=t.image.to_rgba8();
-                    serde_json::json!({"y":t.y,"height":t.height,"pixels":pixels.as_ref().map(|p|(p.width(),p.height())),"ink":pixels.as_ref().map(|p|p.as_bytes().chunks_exact(4).filter(|rgba|rgba[0]>0||rgba[1]>0||rgba[2]>0).count())})
+                    serde_json::json!({"y":t.y - ui.get_article_scroll_shift(),"height":t.height,"pixels":pixels.as_ref().map(|p|(p.width(),p.height())),"ink":pixels.as_ref().map(|p|p.as_bytes().chunks_exact(4).filter(|rgba|rgba[0]>0||rgba[1]>0||rgba[2]>0).count())})
                 }).collect::<Vec<_>>();
                 let diagnostic = serde_json::json!({"tiles":tile_details,"geometry":native.geometry().is_some(),"layout":format!("{:?}",native.layout.get()),"painted":format!("{:?}",native.painted.borrow()),"row_cache":native.row_cache.borrow().len(),"timer":native.timer.running(),"anchor":format!("{:?}",native.anchor.get()),"offset_y":ui.get_article_offset_y(),"line_width":ui.get_article_line_width(),"height":ui.get_article_body_height(),"notice":ui.get_input_notice().as_str()});
                 std::fs::write(
@@ -408,9 +408,12 @@ pub fn start(
                 )
                 .map_err(|e| e.to_string())?;
                 eprintln!("retained pixels: {diagnostic}");
+                let shift = ui.get_article_scroll_shift();
                 let visible = tiles
                     .iter()
-                    .filter(|t| t.y >= 0. && t.y + t.height <= ui.get_article_body_height())
+                    .filter(|t| {
+                        t.y - shift >= 0. && t.y - shift + t.height <= ui.get_article_body_height()
+                    })
                     .collect::<Vec<_>>();
                 require(
                     native.geometry().is_some()

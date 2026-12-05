@@ -362,8 +362,11 @@ async fn all_from_zero(
     for (x, color) in [(16., [255, 0, 0, 255]), (48., [0, 0, 255, 255])] {
         let dpi = ui.window().scale_factor();
         let sx = ((ui.get_terminal_origin_x() + p.x + x) * dpi).round() as usize;
-        let sy = ((ui.get_terminal_origin_y() + ui.get_article_top() + p.y + 16.) * dpi).round()
-            as usize;
+        let sy = ((ui.get_terminal_origin_y() + ui.get_article_top() + p.y
+            - ui.get_article_scroll_shift()
+            + 16.)
+            * dpi)
+            .round() as usize;
         let offset = (sy * shot.width() as usize + sx) * 4;
         require(
             offset + 4 <= shot.as_bytes().len() && shot.as_bytes()[offset..offset + 4] == color,

@@ -62,6 +62,10 @@ export component ArticleViewport inherits Rectangle {
     in property <length> document-height;
     in property <length> offset-y;
     in property <length> offset-x;
+    // Tile and picture y are relative to Rust's scroll origin. A scroll step
+    // moves them all through this one value, so their models, and the
+    // renderer's uploaded images, stay unchanged between rows.
+    in property <length> shift;
     in property <bool> blocked;
     // Blocks the pointer surface itself; `blocked` also covers a held switch.
     in property <bool> pointer-blocked;
@@ -144,13 +148,13 @@ export component ArticleViewport inherits Rectangle {
         clip: true;
         for tile in root.tiles: Image {
             x: root.text-left;
-            y: tile.y;
+            y: tile.y - root.shift;
             width: root.line-width; height: tile.height;
             source: tile.image;
             image-fit: fill;
         }
         for picture in root.inline-pictures: Rectangle {
-            x:picture.x;y:picture.y;width:picture.width;height:picture.height;
+            x:picture.x;y:picture.y - root.shift;width:picture.width;height:picture.height;
             background:#101318;clip:true;
             Image {y:picture.image-y;width:parent.width;height:picture.image-height;source:picture.image;source-clip-y:picture.source-y;source-clip-width:picture.source-width;source-clip-height:picture.source-height;image-fit:fill;}
             if picture.status != "": Text {text:picture.status;color:#c4cbd4;wrap:word-wrap;width:parent.width;height:parent.height;}
@@ -163,9 +167,9 @@ export component ArticleViewport inherits Rectangle {
                 private property <bool> tap-dragged;
                 pointer-event(event)=>{
                     if event.kind == PointerEventKind.move && self.pressed && (((self.mouse-x - self.down-x)/1px)*((self.mouse-x - self.down-x)/1px) + ((self.mouse-y - self.down-y)/1px)*((self.mouse-y - self.down-y)/1px) >= 9) {self.tap-dragged=true;}
-                    if event.kind == PointerEventKind.cancel {root.inline-context(3,picture.index,picture.stamp,picture.x+self.mouse-x,root.top+picture.y+self.mouse-y);}
+                    if event.kind == PointerEventKind.cancel {root.inline-context(3,picture.index,picture.stamp,picture.x+self.mouse-x,root.top+picture.y - root.shift+self.mouse-y);}
                     else if event.button == PointerEventButton.right || (event.kind == PointerEventKind.move && self.pressed) {
-                        root.inline-context(event.kind == PointerEventKind.down ? 0 : event.kind == PointerEventKind.up ? 2 : 1,picture.index,picture.stamp,picture.x+self.mouse-x,root.top+picture.y+self.mouse-y);
+                        root.inline-context(event.kind == PointerEventKind.down ? 0 : event.kind == PointerEventKind.up ? 2 : 1,picture.index,picture.stamp,picture.x+self.mouse-x,root.top+picture.y - root.shift+self.mouse-y);
                     }
                     if event.button == PointerEventButton.right {root.inline-pointer(2,picture.index,picture.stamp);return;}
                     if event.modifiers.shift || event.modifiers.control || event.modifiers.alt || event.modifiers.meta {root.inline-pointer(2,picture.index,picture.stamp);return;}

@@ -316,6 +316,8 @@ export component TerminalWindow inherits Window {
     in property <length> article-document-height;
     in property <length> article-offset-y;
     in property <length> article-offset-x;
+    // Translation of tiles and pictures from Rust's scroll origin.
+    in property <length> article-scroll-shift;
     out property <bool> article-focused: article-view.focused;
     changed article-focused => { root.terminal-focus-changed(); root.inline-updated(); }
     out property <bool> article-reading-ready: root.native-foreground && root.article-focused && !root.article-blocked && !root.switching-station && !root.native-pointer-down && !root.login-busy && !root.paste-reading && !root.output-busy && !root.selection-active && !root.selection-dragging && !root.keyboard-pending && !root.navigation-busy && !root.station-mouse-held && !root.context-pending;
@@ -801,6 +803,7 @@ export component TerminalWindow inherits Window {
                     body-height: root.article-body-height; document-height: root.article-document-height;
                     top: root.article-top; scroll-x: root.article-scroll-x;
                     offset-y: root.article-offset-y; offset-x: root.article-offset-x;
+                    shift: root.article-scroll-shift;
                     blocked: root.article-blocked || root.article-held;
                     pointer-blocked: root.article-blocked;
                     held: root.article-held;

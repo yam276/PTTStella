@@ -263,17 +263,21 @@ pub fn start(
                     "rapid resume duplicated a station turn",
                 )?;
                 let generation = connection.updates.borrow().generation;
+                // The bar publishes with the move's paint, later in the same
+                // event-loop turn, so each check waits for that turn.
                 let before = ui.get_article_offset_y();
                 owner.route_input(generation, b"j".to_vec())?;
-                require(
-                    ui.get_article_offset_y() > before,
+                wait(
+                    || ui.get_article_offset_y() > before,
                     "native j did not move the cache",
-                )?;
+                )
+                .await?;
                 owner.route_input(generation, b"\x1b[H".to_vec())?;
-                require(
-                    ui.get_article_offset_y() == 0.,
+                wait(
+                    || ui.get_article_offset_y() == 0.,
                     "native Home did not reach the cache start",
-                )?;
+                )
+                .await?;
                 owner.route_input(generation, b"\x1b[F".to_vec())?;
                 owner.route_input(generation, b" ".to_vec())?;
                 require(
@@ -619,8 +623,12 @@ pub fn start(
                     )
                     .await?;
                     ui.invoke_article_navigate(5);
+                    wait(
+                        || ui.get_article_offset_y() > 0.,
+                        "could not reach cached article edge",
+                    )
+                    .await?;
                     let cached_edge = ui.get_article_offset_y();
-                    require(cached_edge > 0., "could not reach cached article edge")?;
                     require(
                         owner.requests.get() == 1,
                         "first End requested station input",
@@ -825,16 +833,22 @@ async fn verify_segment(
         owner.local_intent(pttstella::navigation::Intent::NextPage),
         "article input did not consume PageDown",
     )?;
-    require(
-        ui.get_article_offset_y() > initial_y,
+    wait(
+        || ui.get_article_offset_y() > initial_y,
         "PageDown did not advance within the cached segment",
-    )?;
+    )
+    .await?;
     ui.invoke_article_navigate(5);
-    let end_y = ui.get_article_offset_y();
-    require(
-        (end_y - (ui.get_article_document_height() - ui.get_article_body_height())).abs() < 0.01,
+    wait(
+        || {
+            (ui.get_article_offset_y()
+                - (ui.get_article_document_height() - ui.get_article_body_height()))
+            .abs()
+                < 0.01
+        },
         "End did not reach the cached segment boundary",
-    )?;
+    )
+    .await?;
     tokio::time::sleep(Duration::from_millis(150)).await;
     require(
         owner.requests.get() == boundary_requests
@@ -1012,10 +1026,11 @@ async fn verify_switch(
     } else {
         ready('A', 23).await?;
         ui.invoke_article_navigate(4);
-        require(
-            ui.get_article_offset_y() == 0.,
+        wait(
+            || ui.get_article_offset_y() == 0.,
             "Home did not reach the cached head",
-        )?;
+        )
+        .await?;
         require(
             owner.local_intent(Intent::Lines {
                 down: false,
@@ -1075,10 +1090,11 @@ async fn verify_switch(
     )?;
     if !terminal {
         ui.invoke_article_navigate(5);
-        require(
-            ui.get_article_offset_y() > 0.,
+        wait(
+            || ui.get_article_offset_y() > 0.,
             "End did not reach the cached tail",
-        )?;
+        )
+        .await?;
         require(
             owner.local_intent(Intent::NextPage),
             "Page Down bypassed the cache",

@@ -25,7 +25,7 @@ use pttstella::{
     screen::Screen,
     settings::DisplaySettings,
 };
-use slint::{ComponentHandle, Image, ModelRc, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, Timer, TimerMode, VecModel};
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
@@ -42,6 +42,11 @@ struct RasterKey {
     dpi: f32,
     flow: Rc<Flow>,
 }
+
+/// Tile and picture coordinates stay within this many logical px of their
+/// scroll origin; a farther scroll rebases them, so f32 keeps sub-pixel
+/// precision in long articles.
+pub(super) const SCROLL_REBASE: f64 = 16384.;
 
 type RowProjection = Box<dyn Fn(&Paint, Range<usize>) -> Option<pttstella::article_cache::Window>>;
 type ReplyIndex = Option<(
@@ -90,6 +95,18 @@ pub struct ArticleView {
     row_size: Cell<Option<Size>>,
     row_cache: RefCell<BTreeMap<usize, Image>>,
     row_raster_count: Cell<usize>,
+    /// Ordered rows of the painted window. Scrolling only translates them by
+    /// one shift; rows change only when they enter or leave the window, so
+    /// the renderer keeps each retained row's uploaded image.
+    tiles: Rc<VecModel<ArticleTile>>,
+    tile_rows: RefCell<Range<usize>>,
+    /// Scroll origin and position (physical document px) of the last paint.
+    /// Tile and picture coordinates are relative to the origin; pictures and
+    /// arrows follow the painted position, never a move still to be painted.
+    painted_scroll: Cell<Option<(f64, f64)>>,
+    /// A scroll publishes with its paint, so no frame shows the bar and side
+    /// marks moved ahead of the text and images.
+    publish_pending: Cell<bool>,
     timer: Timer,
     /// In-flight wheel glide; its timer stops with the glide or this view.
     glide: Cell<Option<wheel::Glide>>,
@@ -176,6 +193,10 @@ impl ArticleView {
             row_size: Cell::new(None),
             row_cache: RefCell::new(BTreeMap::new()),
             row_raster_count: Cell::new(0),
+            tiles: Rc::new(VecModel::default()),
+            tile_rows: RefCell::new(0..0),
+            painted_scroll: Cell::new(None),
+            publish_pending: Cell::new(false),
             timer: Timer::default(),
             glide: Cell::new(None),
             glide_timer: Timer::default(),
@@ -586,7 +607,7 @@ impl ArticleView {
                 Ok(flow) => flow,
                 Err(error) => {
                     crate::notice::error(&ui, error);
-                    ui.set_article_tiles(ModelRc::default());
+                    self.clear_tiles(&ui);
                     ui.set_article_footer(Image::default());
                     self.painted.take();
                     return;
@@ -605,7 +626,7 @@ impl ArticleView {
             self.publish();
             self.schedule();
         } else {
-            ui.set_article_tiles(ModelRc::default());
+            self.clear_tiles(&ui);
             ui.set_article_footer(Image::default());
             self.painted.take();
             self.footer_key.set(None);
@@ -627,7 +648,9 @@ impl ArticleView {
             self.motion_revision
                 .set(self.motion_revision.get().wrapping_add(1));
         }
-        self.publish();
+        // Published with the paint: Windows presents a frame between timer
+        // turns, which showed the bar and side marks ahead of the text.
+        self.publish_pending.set(true);
         self.schedule();
     }
     fn publish(&self) {
@@ -657,6 +680,9 @@ impl ArticleView {
                 if let Some(owner) = owner.upgrade() {
                     if owner.closed.get() {
                         return;
+                    }
+                    if owner.publish_pending.take() {
+                        owner.publish();
                     }
                     if let Err(error) = owner.paint()
                         && let Some(ui) = owner.ui.upgrade()
@@ -751,23 +777,33 @@ impl ArticleView {
         let cached = self.row_cache.borrow();
         let top = self.position(&flow);
         let whole_rows = self.whole_rows(&flow, layout);
+        let dpi = f64::from(layout.dpi);
+        let origin = self
+            .painted_scroll
+            .get()
+            .map(|(origin, _)| origin)
+            .filter(|origin| ((top - origin) / dpi).abs() <= SCROLL_REBASE)
+            .unwrap_or(top);
+        self.painted_scroll.set(Some((origin, top)));
         // Paging aligns to complete rows, but a row the body only partly
         // shows is still drawn, so an image gap never leaves a black band.
-        let tiles = key
-            .rows
-            .clone()
-            .map(|row| {
-                let image = cached
-                    .get(&row)
-                    .ok_or("confirmed article row raster is missing")?;
-                Ok(ArticleTile {
+        let tile = |row: usize| {
+            cached
+                .get(&row)
+                .map(|image| ArticleTile {
                     image: image.clone(),
-                    y: ((flow.top(row) as f64 - top) / f64::from(layout.dpi)) as f32,
+                    y: ((flow.top(row) as f64 - origin) / dpi) as f32,
                     height: layout.line_height(),
                 })
-            })
-            .collect::<Result<Vec<_>, &str>>()?;
-        ui.set_article_tiles(ModelRc::new(VecModel::from(tiles)));
+                .ok_or("confirmed article row raster is missing")
+        };
+        if let Err(error) = self.slide_tiles(key.rows.clone(), tile) {
+            self.tiles.set_vec(Vec::new());
+            self.tile_rows.replace(0..0);
+            return Err(error.into());
+        }
+        ui.set_article_tiles(ModelRc::from(self.tiles.clone()));
+        ui.set_article_scroll_shift(((top - origin) / dpi) as f32);
         drop(cached);
         let size = Size {
             width: layout.width,
@@ -806,6 +842,32 @@ impl ArticleView {
         self.reply_marks();
         ui.invoke_article_rendered();
         Ok(())
+    }
+    /// Moves the ordered tile window to `rows`. Rows that stay keep their
+    /// model entry unless their raster or origin-relative position changed.
+    fn slide_tiles(
+        &self,
+        rows: Range<usize>,
+        tile: impl Fn(usize) -> Result<ArticleTile, &'static str>,
+    ) -> Result<(), &'static str> {
+        slide(&self.tiles, &mut self.tile_rows.borrow_mut(), rows, tile)
+    }
+    /// Drops the tile window; the next paint starts a new scroll origin.
+    fn clear_tiles(&self, ui: &TerminalWindow) {
+        self.tiles.set_vec(Vec::new());
+        self.tile_rows.replace(0..0);
+        self.painted_scroll.set(None);
+        ui.set_article_tiles(ModelRc::default());
+        ui.set_article_scroll_shift(0.);
+    }
+    /// Scroll origin and position the shown tiles were painted at, in
+    /// physical document px. Before a paint both are the live position,
+    /// matching a zero shift.
+    pub(super) fn scroll_frame(&self, flow: &Flow) -> (f64, f64) {
+        self.painted_scroll.get().unwrap_or_else(|| {
+            let position = self.position(flow);
+            (position, position)
+        })
     }
     /// Reuse installed pixels for a status-only packet. The caller acknowledges
     /// after releasing its view slot, so UI callbacks cannot reborrow that slot.
@@ -910,7 +972,7 @@ impl ArticleView {
             ui.set_article_active(false);
             ui.set_article_held(hold);
             if !hold {
-                ui.set_article_tiles(ModelRc::default());
+                self.clear_tiles(&ui);
                 ui.set_article_footer(Image::default());
                 ui.set_reply_side_marks(ModelRc::default());
             }
@@ -943,10 +1005,49 @@ impl ArticleView {
         if let Some(ui) = self.ui.upgrade() {
             ui.set_article_active(false);
             ui.set_article_held(false);
-            ui.set_article_tiles(ModelRc::default());
+            self.clear_tiles(&ui);
             ui.set_article_footer(Image::default());
         }
     }
+}
+
+/// Moves an ordered model of consecutive rows from `held` to `rows`. Entries
+/// for rows that stay are only replaced when `item` now differs, so Slint
+/// keeps their instances and the renderer their uploaded images; rows that
+/// leave or enter are removed or inserted, and a disjoint window is rebuilt.
+fn slide<T: Clone + PartialEq + 'static, E>(
+    model: &VecModel<T>,
+    held: &mut Range<usize>,
+    rows: Range<usize>,
+    item: impl Fn(usize) -> Result<T, E>,
+) -> Result<(), E> {
+    if model.row_count() != held.len() || held.end <= rows.start || rows.end <= held.start {
+        model.set_vec(rows.clone().map(&item).collect::<Result<Vec<_>, _>>()?);
+        *held = rows;
+        return Ok(());
+    }
+    while held.start < rows.start {
+        model.remove(0);
+        held.start += 1;
+    }
+    while held.end > rows.end {
+        model.remove(model.row_count() - 1);
+        held.end -= 1;
+    }
+    for (index, row) in held.clone().enumerate() {
+        let next = item(row)?;
+        if model.row_data(index).as_ref() != Some(&next) {
+            model.set_row_data(index, next);
+        }
+    }
+    for row in (rows.start..held.start).rev() {
+        model.insert(0, item(row)?);
+    }
+    for row in held.end..rows.end {
+        model.push(item(row)?);
+    }
+    *held = rows;
+    Ok(())
 }
 
 /// The existing 38-page workload, with no HTTP, station or credential access.

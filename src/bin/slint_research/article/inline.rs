@@ -433,17 +433,27 @@ impl Inline {
         let Some(flow) = native.flow() else {
             return;
         };
-        let offset = native.position(&flow);
+        // Pictures sit relative to the tiles' scroll origin and are cropped
+        // to a fixed window around it, so a scroll step leaves their model
+        // rows, and the renderer's uploaded images, unchanged; Slint moves
+        // them with the same shift as the text.
+        let (origin, offset) = native.scroll_frame(&flow);
+        let dpi = f64::from(layout.dpi);
+        let body = f64::from(layout.body_height);
+        let shift = (offset - origin) / dpi;
+        let window = -(super::SCROLL_REBASE + body);
+        let window_height = 2. * super::SCROLL_REBASE + 3. * body;
         let left =
             (layout.view_width - layout.logical_width()).max(0.) / 2. - ui.get_article_offset_x();
         let mut pictures = Vec::new();
         let mut motion = Vec::new();
         for (entry, width, height, prior) in boxes {
             let top = (flow.top(entry.row) as f64 + f64::from(layout.row) + f64::from(prior)
-                - offset)
-                / f64::from(layout.dpi)
+                - origin)
+                / dpi
                 + 4.;
-            if top + height < 0. || top > f64::from(layout.body_height) {
+            let view_top = top - shift;
+            if view_top + height < 0. || view_top > body {
                 continue;
             }
             let r = state.resources.get(&entry.key);
@@ -456,8 +466,7 @@ impl Inline {
                 None => pttstella::msg!("image-loading"),
             };
             let (source_width, source_height) = dimensions_for(&state, entry.key).unwrap_or((1, 1));
-            let Some(crop) =
-                geometry::crop(top, height, f64::from(layout.body_height), source_height)
+            let Some(crop) = geometry::crop(top - window, height, window_height, source_height)
             else {
                 continue;
             };
@@ -466,7 +475,7 @@ impl Inline {
                 key: entry.key as i32,
                 stamp: self.tag.borrow().as_str().into(),
                 x: left + ((f64::from(layout.logical_width()) - width).max(0.) / 2.) as f32,
-                y: crop.top,
+                y: crop.top + window as f32,
                 width: width as f32,
                 height: crop.height,
                 image_y: crop.image_y,
@@ -481,10 +490,7 @@ impl Inline {
                 .and_then(|r| r.original.as_ref())
                 .is_some_and(|i| i.mime == "image/gif")
             {
-                motion.push((
-                    ((top + height / 2.) - f64::from(layout.body_height) / 2.).abs(),
-                    entry.key,
-                ));
+                motion.push((((view_top + height / 2.) - body / 2.).abs(), entry.key));
             }
         }
         motion.sort_by(|a, b| a.0.total_cmp(&b.0));
