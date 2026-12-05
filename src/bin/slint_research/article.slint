@@ -75,6 +75,8 @@ export component ArticleViewport inherits Rectangle {
     callback context-pointer(int,length,length,bool);
     callback layout-changed;
     callback scroll(float, bool);
+    // Vertical wheel travel; Rust eases discrete notches instead of jumping.
+    callback wheel-scroll(float);
     callback navigate(int);
     callback scroll-to(bool,float);
     callback zoom-request(float);
@@ -82,7 +84,7 @@ export component ArticleViewport inherits Rectangle {
         if root.blocked || alt || meta {return false;}
         if control {root.zoom-request(dy/1px);return true;}
         if shift {root.scroll(dy/1px,true);}
-        else {if dx != 0px {root.scroll(dx/1px,true);} if dy != 0px {root.scroll(dy/1px,false);}}
+        else {if dx != 0px {root.scroll(dx/1px,true);} if dy != 0px {root.wheel-scroll(dy/1px);}}
         return true;
     }
 

@@ -35,15 +35,50 @@ pub fn start(
                 ui.get_terminal_origin_x() + layout.view_width / 2.,
                 ui.get_terminal_origin_y() + layout.top + layout.body_height / 2.,
             );
-            ui.window().dispatch_event(Event::PointerScrolled {
-                position: point,
-                delta_x: 0.,
-                delta_y: -3. * layout.line_height(),
-            });
+            let scroll = |rows: f32| {
+                ui.window().dispatch_event(Event::PointerScrolled {
+                    position: point,
+                    delta_x: 0.,
+                    delta_y: -rows * layout.line_height(),
+                });
+            };
+            let reduced_motion = ui.get_tools_reduced_motion();
+            ui.set_tools_reduced_motion(true);
+            scroll(3.);
             require(
                 (owner.row_anchor() - 3.).abs() < 0.001,
                 "native wheel missed article body",
             )?;
+            // Without reduced motion a notch eases in and lands on the same row.
+            verification::key(&ui, Key::Home);
+            ui.set_tools_reduced_motion(false);
+            scroll(3.);
+            let first = owner.row_anchor();
+            require(
+                first > 0. && first < 2.5,
+                "mouse wheel notch jumped instead of gliding",
+            )?;
+            wait(
+                || (owner.row_anchor() - 3.).abs() < 0.001,
+                "wheel glide did not land on the notch's row",
+            )
+            .await?;
+            // Trackpad-sized deltas stay 1:1, and a key stops a glide in flight.
+            verification::key(&ui, Key::Home);
+            scroll(0.25);
+            require(
+                (owner.row_anchor() - 0.25).abs() < 0.001,
+                "small wheel delta did not move immediately",
+            )?;
+            verification::key(&ui, Key::Home);
+            scroll(3.);
+            verification::key(&ui, Key::Home);
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            require(
+                owner.row_anchor() == 0.,
+                "wheel glide kept moving after a key",
+            )?;
+            ui.set_tools_reduced_motion(reduced_motion);
             verification::key(&ui, Key::Home);
             // The vertical bar overlays the view's right edge.
             let track = slint::LogicalPosition::new(
