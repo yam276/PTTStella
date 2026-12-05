@@ -217,3 +217,9 @@ main 已整合回 `develop`（`f7b702d`），`develop` 改為 `0.6.0-dev.3`；�
 Release PR [#15](https://github.com/yam276/PTTStella/pull/15) 的 Release PR policy 與 [verify run 47482026595](https://github.com/yam276/PTTStella/actions/runs/47482026595)（`d3bab88`，四平台）通過後，以一般 merge commit `f23d4ca7e28d6e61240949790292ce67a8f12373` 合併，其 Git tree 與 `d3bab88` 相同。正式 [47484588679](https://github.com/yam276/PTTStella/actions/runs/47484588679) 第一次嘗試即通過來源驗證、四平台打包與發佈，建立指向該合併提交的 `v0.5.3` tag 及 Latest Release，公開 Windows Setup／portable ZIP、兩個 macOS 的 DMG／ZIP、Linux DEB／tar.gz、各平台 `-sources.tar` 與 `SHA256SUMS`；`SHA256SUMS` 與 GitHub 記錄的 12 個 asset digest 一致，公開說明使用 v0.5.3 中英文件。
 
 main 已快轉整合回 `develop`，`develop` 改為 `0.6.0-dev.4`。依版號清理規則，改版號後以 `cargo clean -p pttstella` 清掉 0.5.3 的本 crate dev 產物（Cargo 回報 6582 個檔案、7.9 GiB；release profile 無產物），第三方依賴快取保留。Windows 圖示外觀、滑鼠滾輪手感與文章換篇探針的間歇失敗仍待後續。
+
+## 0.5.4 發佈準備（2026-12-06）
+
+使用者要求發佈 0.5.4。`develop` 自 0.5.3 起的使用者可見修正：網頁閱讀捲動時，捲軸、推文側標、正文、展開圖片與展圖箭頭在同一次繪製一起移動，留在可視範圍的列與圖片不重設 model，renderer 沿用已上傳的影像（`d3a7804`）；展圖箭頭、展開後的勾號與設定下拉選單箭頭改為向量路徑，Windows 不再顯示方框（`a7b81f7`）。`9350aeb` 把 `Cargo.toml`／`Cargo.lock`、README、版本與狀態徽章改為正式版 `0.5.4`，新增 [v0.5.4 release notes](release-notes/v0.5.4.md)。依版號清理規則，改版號後先以 `cargo clean -p pttstella` 清掉 0.6.0-dev.4 的本 crate dev 產物（Cargo 回報 4183 個檔案、8.2 GiB；release profile 無產物），第三方依賴快取保留。
+
+發佈前在 macOS arm64 對 `9350aeb` 檢查：`git diff --check`、core、docs、tooling 189 項、lib／bin／multi_instance（403／120／10 項）與 Clippy `-D warnings` 通過；`cargo audit` 為 0 項漏洞、19 項既有警告；本機沒有 `actionlint`，記為未執行，workflow 自 0.5.1 未改動。完整合成視窗探針組 27 項中 25 項通過，文章換篇探針本次通過；inline 選單 `all` 與帳號動作為 0.5.1 以來的既有失敗。Windows 實機的捲動手感與箭頭外觀尚未驗收。輸出在 `.local/verification/release-0.5.4-prep/`。
