@@ -1,5 +1,9 @@
 # PTTStella 最簡 terminal 計畫
 
+## 2026-12-05 0.5.3 已發佈
+
+`v0.5.3` 於 2026-12-05 發佈為 Latest Release，經過、run 與 asset 核對見 [發佈流程](../releases.md#053-發佈結果2026-12-05)。`develop` 改為 `0.6.0-dev.4`。Windows 圖示與滑鼠滾輪手感待使用者實機確認；文章換篇探針間歇露出終端畫面（0.5.2 已存在）待追查。
+
 ## 2026-12-05 Windows 圖示與存檔鎖等待
 
 使用者回報 Windows 版沒有 icon。0.5.0 改用 Slint 後，`build.rs` 仍只在 Dioxus 的 `desktop` feature 編入 ICO 資源，發佈的 `pttstella.exe` 沒有圖示；winit 註冊視窗類別時也不帶圖示，標題列與工作列只能顯示系統預設。`66bf5e8` 讓 `slint-research` 一併編入同一份七尺寸 ICO（group icon 1），Windows 啟動時以 winit 從該資源設定視窗與工作列圖示，Windows 打包在 exe 缺圖示或與 ICO 不符時停止。[verify run 47470743988](https://github.com/yam276/PTTStella/actions/runs/47470743988)（`66bf5e8`）四平台通過，含 Windows 的 Clippy 編譯與打包圖示檢查；實際檔案總管、捷徑、標題列與工作列外觀待使用者在 Windows 實機確認。
