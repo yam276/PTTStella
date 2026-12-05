@@ -223,3 +223,9 @@ main 已快轉整合回 `develop`，`develop` 改為 `0.6.0-dev.4`。依版號�
 使用者要求發佈 0.5.4。`develop` 自 0.5.3 起的使用者可見修正：網頁閱讀捲動時，捲軸、推文側標、正文、展開圖片與展圖箭頭在同一次繪製一起移動，留在可視範圍的列與圖片不重設 model，renderer 沿用已上傳的影像（`d3a7804`）；展圖箭頭、展開後的勾號與設定下拉選單箭頭改為向量路徑，Windows 不再顯示方框（`a7b81f7`）。`9350aeb` 把 `Cargo.toml`／`Cargo.lock`、README、版本與狀態徽章改為正式版 `0.5.4`，新增 [v0.5.4 release notes](release-notes/v0.5.4.md)。依版號清理規則，改版號後先以 `cargo clean -p pttstella` 清掉 0.6.0-dev.4 的本 crate dev 產物（Cargo 回報 4183 個檔案、8.2 GiB；release profile 無產物），第三方依賴快取保留。
 
 發佈前在 macOS arm64 對 `9350aeb` 檢查：`git diff --check`、core、docs、tooling 189 項、lib／bin／multi_instance（403／120／10 項）與 Clippy `-D warnings` 通過；`cargo audit` 為 0 項漏洞、19 項既有警告；本機沒有 `actionlint`，記為未執行，workflow 自 0.5.1 未改動。完整合成視窗探針組 27 項中 25 項通過，文章換篇探針本次通過；inline 選單 `all` 與帳號動作為 0.5.1 以來的既有失敗。Windows 實機的捲動手感與箭頭外觀尚未驗收。輸出在 `.local/verification/release-0.5.4-prep/`。
+
+## 0.5.4 發佈結果（2026-12-06）
+
+Release PR [#16](https://github.com/yam276/PTTStella/pull/16) 的 [verify run 47540175740](https://github.com/yam276/PTTStella/actions/runs/47540175740)（`afac662`）第一次嘗試中，macOS arm64 的 tooling 測試 `test_real_disclaimed_root_forked_child_and_decoy_are_attributed_and_reaped` 讀到空的子程序 pid 檔而失敗：測試子程序用 `write_text` 先建立檔案再寫入，輪詢看到檔案存在就讀取，屬測試本身的競態，與本版產品改動無關；只重跑失敗 job 的第二次嘗試四平台通過，Release PR policy 亦通過。之後以一般 merge commit `cba74254ce38af4d3d427d6d67aebc440bd57beb` 合併，其 Git tree 與 `afac662` 相同。正式 [47547872675](https://github.com/yam276/PTTStella/actions/runs/47547872675) 第一次嘗試即通過來源驗證、四平台打包與發佈，建立指向該合併提交的 `v0.5.4` tag 及 Latest Release，公開 Windows Setup／portable ZIP、兩個 macOS 的 DMG／ZIP、Linux DEB／tar.gz、各平台 `-sources.tar` 與 `SHA256SUMS`；`SHA256SUMS` 與 GitHub 記錄的 12 個 asset digest 一致，公開說明使用 v0.5.4 中英文件。
+
+main 已快轉整合回 `develop`，`develop` 改為 `0.6.0-dev.5`。依版號清理規則，改版號後以 `cargo clean -p pttstella` 清掉 0.5.4 的本 crate dev 產物（Cargo 回報 6582 個檔案、7.9 GiB；release profile 無產物），第三方依賴快取保留。Windows 實機的捲動手感與箭頭外觀待使用者確認；tooling 測試競態於 `develop` 另行修正。

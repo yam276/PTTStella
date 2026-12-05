@@ -1,5 +1,9 @@
 # PTTStella 最簡 terminal 計畫
 
+## 2026-12-06 0.5.4 已發佈
+
+`v0.5.4` 於 2026-12-06 發佈為 Latest Release，經過、run 與 asset 核對見 [發佈流程](../releases.md#054-發佈結果2026-12-06)。`develop` 改為 `0.6.0-dev.5`。Windows 實機的捲動手感與展圖箭頭外觀待使用者確認；verify 首次嘗試露出的 tooling 測試競態於 `develop` 另行修正。
+
 ## 2026-12-05 Windows 文章捲動拖沓與展圖箭頭方框
 
 使用者回報 Windows 版捲動不靈敏、很多元件跟不上而有拖沓感，以及圖片連結展開按鈕的向下箭頭變成方框。
