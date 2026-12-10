@@ -472,3 +472,52 @@ async fn fast_article_peer_requires_each_exact_page_and_owned_acknowledged_close
         CloseOutcome::Acknowledged
     );
 }
+
+#[tokio::test]
+async fn notice_pages_read_as_the_reader_with_ranges_inferred_from_each_page_down() {
+    // pmore hides the range on pages 3 and 4; each exact PageDown still reaches
+    // the next page and the connection reports the station's own range.
+    let page = |n| crate::replay::full_load_notice_page(n, Some("http://127.0.0.1:9")).unwrap();
+    let connection =
+        Connection::start_fast_article_load_probe(page(1), (2..=5).map(page).collect()).unwrap();
+    connection.connect().unwrap();
+    let mut view = wait(&connection, |v| {
+        !v.output_pending && matches!(v.context(), Context::ArticleReading { first_line: 1, .. })
+    })
+    .await;
+    for (first, last, percent) in [(23, 45, 10), (45, 67, 15), (67, 89, 20), (89, 111, 25)] {
+        connection
+            .request_navigate(
+                view.stamp(),
+                crate::navigation::Intent::NextPage,
+                crate::navigation::Source::Button,
+            )
+            .unwrap()
+            .wait()
+            .await
+            .unwrap();
+        view = wait(&connection, |v| {
+            !v.output_pending
+                && v.context()
+                    == Context::ArticleReading {
+                        first_line: first,
+                        last_line: last,
+                        percent,
+                    }
+        })
+        .await;
+        let notice = crate::reading_notice::notice(&view.frame).is_some();
+        assert_eq!(notice, matches!(first, 45 | 67), "{first}");
+        assert_eq!(view.reading_notice.is_some(), notice);
+        assert!(
+            matches!(
+                crate::navigation::analyze(&view.frame),
+                Context::Unknown { .. }
+            ) == notice
+        );
+    }
+    assert_eq!(
+        connection.shutdown().await.unwrap(),
+        CloseOutcome::Acknowledged
+    );
+}

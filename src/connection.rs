@@ -58,6 +58,9 @@ pub struct View {
     pub destination: NavigationProgress,
     pub board_visit: Option<crate::recent_boards::BoardVisit>,
     pub frame: Frame,
+    /// The inferred range of a reader page whose footer hides it; see
+    /// `reading_notice`. Valid only for this generation and frame revision.
+    pub reading_notice: Option<crate::reading_notice::Resolved>,
     pub generation: u64,
     pub phase: Phase,
     pub message: String,
@@ -74,7 +77,12 @@ impl View {
                 reason: crate::navigation::UnknownReason::Incomplete,
             }
         } else {
-            crate::navigation::analyze(&self.frame)
+            crate::reading_notice::context(
+                crate::navigation::analyze(&self.frame),
+                self.reading_notice,
+                self.generation,
+                &self.frame,
+            )
         }
     }
     pub fn stamp(&self) -> Stamp {
@@ -244,6 +252,7 @@ impl Connection {
             destination: NavigationProgress::Idle,
             board_visit: None,
             frame: screen.frame(),
+            reading_notice: None,
             generation: 0,
             phase: Phase::Disconnected,
             message: crate::msg!("status-offline"),

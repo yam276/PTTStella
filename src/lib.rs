@@ -36,6 +36,7 @@ pub mod navigation_job;
 pub mod notification;
 #[cfg(feature = "desktop-services")]
 pub mod presentation;
+pub mod reading_notice;
 #[cfg(feature = "desktop-services")]
 pub mod reading_timing;
 pub mod recent_boards;

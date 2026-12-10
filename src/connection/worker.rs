@@ -169,6 +169,7 @@ struct Session {
     keep_alive_interruptions: u64,
     timing: liveness::Timing,
     output: output::Deadline,
+    reading_trail: crate::reading_notice::Trail,
 }
 
 pub(super) async fn run(
@@ -351,6 +352,7 @@ impl Session {
             framing: telnet::Framing::default(),
             dirty: false,
             pending_input: None,
+            reading_trail: crate::reading_notice::Trail::default(),
             login_attempt: None,
             login_followup: None,
             navigation_job: None,
@@ -839,6 +841,7 @@ impl Session {
             return Err(navigation::Error::Disconnected.to_string());
         };
         if effect == InputEffect::Command {
+            self.reading_trail.sent(self.view.generation, bytes);
             self.view.input_epoch = self.view.input_epoch.saturating_add(1);
             self.view.input_pending = true;
             self.view.keep_alive_ready = false;
@@ -962,7 +965,7 @@ impl Session {
             first_line,
             percent,
             ..
-        } = navigation::analyze(&frame)
+        } = self.context_of(&frame)
         else {
             return;
         };
@@ -1259,7 +1262,7 @@ impl Session {
         if stamp == self.stamp() && self.navigation_job.is_some() {
             self.stop_navigation(crate::msg!("navigation-job-cancelled"));
         }
-        let context = navigation::analyze(&self.screen.frame());
+        let context = self.context_of(&self.screen.frame());
         let list = matches!(
             context,
             Context::MainMenu { .. }
@@ -1543,6 +1546,17 @@ impl Session {
         }
     }
 
+    /// The analysis of a current frame, with a notice page read through the
+    /// range inferred when it was published.
+    fn context_of(&self, frame: &crate::screen::Frame) -> Context {
+        crate::reading_notice::context(
+            navigation::analyze(frame),
+            self.view.reading_notice,
+            self.view.generation,
+            frame,
+        )
+    }
+
     fn clear_answered_input(&mut self) {
         if self.screen.synchronized_since().is_some() {
             return;
@@ -1565,6 +1579,9 @@ impl Session {
         self.view.output_pending = self.screen.synchronized_since().is_some();
         if !self.view.output_pending {
             self.view.frame = self.screen.frame();
+            self.view.reading_notice = self
+                .reading_trail
+                .observe(self.view.generation, &self.view.frame);
             if self.view.site.ptt_features()
                 && self.view.phase == Phase::Connected
                 && let Some(board) = self.visits.observe(self.view.generation, &self.view.frame)
@@ -1655,7 +1672,7 @@ impl Session {
             && self.navigation_job.is_none()
             && !self.mouse.active()
             && self.idle.due(now, stamp)
-            && navigation::analyze(&self.screen.frame()).allows_keepalive()
+            && self.context_of(&self.screen.frame()).allows_keepalive()
         {
             self.idle.activity(now);
             if self.write_input(liveness::REFRESH).await.is_ok() {

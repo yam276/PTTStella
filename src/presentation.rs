@@ -237,6 +237,7 @@ mod filter_tests {
             mouse: crate::mouse::input::Snapshot::default(),
             output_pending: false,
             frame: screen.frame(),
+            reading_notice: None,
             generation: 4,
             input_epoch: 0,
             input_pending: false,

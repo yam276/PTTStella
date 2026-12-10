@@ -19,6 +19,7 @@ fn view() -> View {
         mouse: pttstella::mouse::input::Snapshot::default(),
         output_pending: false,
         frame: screen.frame(),
+        reading_notice: None,
         generation: 7,
         input_epoch: 0,
         input_pending: false,

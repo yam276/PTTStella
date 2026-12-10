@@ -607,7 +607,13 @@ impl ArticleCache {
             && !(self.turning && self.source_range == Some((first_line, last_line)))
         {
             'page: {
-                let page_styles = footer_styles(&source);
+                // A notice footer is red where the range report stands; the
+                // local footer keeps the station's current colours instead.
+                let page_styles = if crate::reading_notice::notice(&source).is_some() {
+                    Vec::new()
+                } else {
+                    footer_styles(&source)
+                };
                 if self.loader.state == Some(LoadState::Changed)
                     || self.loader.state == Some(LoadState::Limit)
                         && self

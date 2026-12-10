@@ -30,6 +30,33 @@ fn styled_push_ranges_require_complete_ids_and_timestamps_not_body_lookalikes() 
     );
 }
 #[test]
+fn a_pmore_notice_footer_keeps_the_page_a_reader_for_push_rules() {
+    // pmore shows this warning instead of the range on pages that expand
+    // ESC*s/ESC*n; the pushes on such a page are still filtered.
+    let source = frame();
+    let mut screen = Screen::new(80, 24).unwrap();
+    let data: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/filters.json")).unwrap();
+    screen.feed(&encoding::encode(data["reading"].as_str().unwrap()).unwrap());
+    screen.feed(
+        &encoding::encode(
+            "\x1b[24;1H\x1b[30;47m\x1b[2K瀏覽 第 2/3 頁 (66%) \x1b[1;37;41m ▲此頁內容會依閱讀者不同,原文未必有您的資料 \x1b[0m\x1b[24;80H",
+        )
+        .unwrap(),
+    );
+    let notice = screen.frame();
+    assert!(pttstella::reading_notice::notice(&notice).is_some());
+    assert_eq!(filters::pushes(&notice), filters::pushes(&source));
+    assert!(!filters::pushes(&notice).is_empty());
+    let rules = Rules::default().edit("alice", "自製備註", false).unwrap();
+    let masked = filters::project(&notice, &rules, false);
+    assert_eq!(
+        masked.matches,
+        filters::project(&source, &rules, false).matches
+    );
+    assert_eq!(masked.matches.len(), 2);
+}
+#[test]
 fn one_projection_preserves_source_and_cells_for_copy_links_and_renderer() {
     let source = frame();
     let original = source.clone();

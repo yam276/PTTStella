@@ -224,13 +224,15 @@ fn timestamp(s: &str) -> bool {
 }
 /// Normal pmore footer, complete mapping, station push colours, ID delimiter and
 /// fixed right-hand timestamp must all agree. Plain quoted "推 ID:" is not enough.
+/// A pmore notice footer hides only the range, so its page is still a reader.
 /// Wrapped/truncated/anonymous/legacy formats remain untouched; never infer a
 /// continuation's author from the preceding row or a different screen page.
 pub fn pushes(frame: &Frame) -> Vec<Push> {
     if !matches!(
         navigation::analyze(frame),
         navigation::Context::ArticleReading { .. }
-    ) {
+    ) && crate::reading_notice::notice(frame).is_none()
+    {
         return Vec::new();
     }
     let Some(rows) = text::rows(frame) else {
@@ -312,14 +314,14 @@ fn targets(frame: &Frame) -> Vec<Target> {
                 })
                 .collect()
         }
-        navigation::Context::ArticleReading { .. } => pushes(frame)
+        // pushes() admits the reader and its notice pages alike.
+        _ => pushes(frame)
             .into_iter()
             .map(|content| Target {
                 content,
                 id_start: 3,
             })
             .collect(),
-        _ => Vec::new(),
     }
 }
 pub fn project(frame: &Frame, rules: &Rules, revealed: bool) -> Projection {

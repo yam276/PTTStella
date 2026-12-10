@@ -403,9 +403,14 @@ pub fn with_probe(
             ),
             Probe::ArticleFull | Probe::ArticleLong => {
                 let long = probe == Probe::ArticleLong;
+                // Explicit variant: pmore notice footers hide three page ranges.
+                let notice = std::env::var_os("PTTSTELLA_READING_PROBE_NOTICE").as_deref()
+                    == Some(std::ffi::OsStr::new("1"));
                 let page = |n| {
                     if long {
                         pttstella::replay::long_load_page(n, Some("http://127.0.0.1:9"))
+                    } else if notice {
+                        pttstella::replay::full_load_notice_page(n, Some("http://127.0.0.1:9"))
                     } else {
                         pttstella::replay::full_load_page(n, Some("http://127.0.0.1:9"))
                     }

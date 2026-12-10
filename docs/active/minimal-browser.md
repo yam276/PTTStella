@@ -1,5 +1,13 @@
 # PTTStella 最簡 terminal 計畫
 
+## 2026-12-10 含 ESC*s 控制碼的文章無法讀取全文
+
+使用者回報 MobileComm 的板主徵選公告（`#1g-I_8A2`）無法讀取全文。網頁版顯示文章用 `ESC*s` 帶出閱讀者 ID；pmore 在畫面展開 `ESC*s`／`ESC*n` 或含移位碼時，把頁尾的「目前顯示: 第 a~b 行」換成紅底警告，只保留「瀏覽 第 x/y 頁 (nn%)」。畫面分析因此認不出閱讀頁，全文載入在第一個警告頁前就停止。
+
+新增 `reading_notice`：只辨識完整的 80×24 pmore 警告頁尾，由 connection worker 依送鍵順序推算行號。必須是從列表開啟／Home 後的第 1 頁、前一頁之後只送一次 PageDown 且新舊頁重疊列逐格相同，或只送出重繪且畫面不變，才給出範圍；未到結尾時還要符合 pmore 的頁碼公式，其他情況維持未知。結果只對同一連線世代與畫面版本有效，`View::context()`、worker 的取頁／規劃／保活判斷、推文名單及頁尾配色共用。規則與限制見 [全文載入](../article-reading.md#不顯示行號的警告頁)。
+
+驗證（macOS arm64，合成資料）：推算模組單元測試 8 項，包含翻頁、折行、Home／列表、重繪、舊頁尾下的部分重畫、多送按鍵與換 session；Connection 測試以真實 worker 經四次 PageDown 讀過兩個警告頁並回報正確範圍；推文名單測試在警告頁產生相同結果，修正前失敗。Slint 視窗探針 `PTTSTELLA_READING_PROBE_NOTICE=1 --probe-full-load`（第 3、4 與結尾頁為警告頁，每頁分兩段送出）以 19 次精確 PageDown 讀完 441 行並判定結尾；既有 full／long／segmented load、article input／output／keepalive、terminal pages、back load 與 stalled article 探針皆通過。fmt、lib 412 項、bin 121 項、clippy、core、docs gate 通過。實站 PTT 尚未驗證，請使用者重開該篇確認。
+
 ## 2026-12-10 列表最下面一列被當成 End
 
 使用者回報看板文章列表最下面那篇文章（狀態列正上方一列）無法點開，滑過去變成 End 箭頭，要求看板、信箱等列表只有狀態列可按 End。原因：列表在格線內除了最底狀態列為 End，另以格線底端一列高（16～32 px）的範圍判定 End，而文章、看板與信件列表的項目可以排到狀態列正上方那一列，被這個範圍蓋住。修正後格線內只有狀態列是 End，狀態列上方那一列依原規則開啟或返回；上緣 Home、格線外下方黑邊與視窗最底窄帶的 End、文章閱讀與網頁閱讀規則不變，窄帶落在格線內時只在狀態列有效。契約見 [滑鼠導覽](../navigation.md)。
