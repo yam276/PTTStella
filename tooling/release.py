@@ -18,7 +18,6 @@ SHA = re.compile(r'[0-9a-f]{40}')
 # Each platform also publishes the corresponding-source set for its bundled runtime.
 PLATFORMS = {'windows-x64': ('-setup.exe', '-portable.zip', '-sources.tar'),
              'macos-arm64': ('.dmg', '.zip', '-sources.tar'),
-             'macos-x64': ('.dmg', '.zip', '-sources.tar'),
              'linux-x64': ('.deb', '.tar.gz', '-sources.tar')}
 
 

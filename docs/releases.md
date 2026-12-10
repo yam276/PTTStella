@@ -37,7 +37,7 @@ PTTStella 改以 GPL-3.0-or-later 授權，讓 macOS 版可內附 Homebrew 的 G
 2. 將版本變更提交並推送到 `develop`，建立 **develop → main** 的 PR，標題必須為 `release: v0.1.0`（對應實際版本）。一般版本須高於當前 `main`。已取消且未公開的版本依下方恢復規則辦理。`Release PR policy` 會檢查分支、來源 repo、版本、lockfile、打包回歸與文件；草稿不通過。
    若有 `docs/release-notes/v<version>.md`，發佈時會原樣使用該說明，不另附自動變更清單；沒有版本專用說明時沿用自動摘要。
 3. 檢查變更與驗收結果後，合併該 PR。一般 merge commit 或 squash merge 均可；不要使用 rebase merge，發佈需要 GitHub 記錄的 PR merge commit 與觸發 commit 完全一致。
-4. `main` 的 `Cargo.toml` 更新觸發 `Desktop Release`。先核對剛合併的 PR 與遞增版本，再平行測試／打包四個架構，全部成功後才建立 `v0.1.0` tag 與 GitHub Release、附上下載檔。依目前分支規則只發佈正式版本，標示 Latest。
+4. `main` 的 `Cargo.toml` 更新觸發 `Desktop Release`。先核對剛合併的 PR 與遞增版本，再平行測試／打包三個平台，全部成功後才建立 `v0.1.0` tag 與 GitHub Release、附上下載檔。依目前分支規則只發佈正式版本，標示 Latest。
 5. 將 `main` 合併回 `develop`，再把 `develop` 更新為下一個 dev 版號並同步 README／徽章；此提交不得合併回 `main`。保留兩條長期分支，不要在發佈後刪除 `develop`。
 
 目前沒有自動提交版本、啟動 App、登入站點或發送站內訊息。日常 push 到 `develop` 不會自動執行這套建置。初次安裝 workflow 留在 `develop`，第一個正式 Release PR 會一併帶到 `main`；安裝本身不提高產品版本、不建立 Release。
@@ -48,12 +48,13 @@ PTTStella 改以 GPL-3.0-or-later 授權，讓 macOS 版可內附 Homebrew 的 G
 | --- | --- | --- |
 | Windows x64 | `windows-2025` | Setup `.exe` 與免安裝 `-portable.zip`；內含 libmpv、Visual C++ runtime 與授權，不需 WebView2 |
 | macOS Apple Silicon | `macos-15` | 拖曳安裝 DMG、包含 `.app` 的 ZIP；App 內含 libmpv 閉包 |
-| macOS Intel | `macos-15-intel` | 拖曳安裝 DMG、包含 `.app` 的 ZIP；App 內含 libmpv 閉包 |
 | Linux x64 | `ubuntu-24.04` | `.deb` 與 `.tar.gz`；影片使用系統 `libmpv2`（`.deb` 列為 Recommends，執行時才載入；未安裝時程式照常啟動，只停用影片並提示） |
+
+Intel Mac（`macos-15-intel`）自 0.5.5 起不再發佈，最後一版是 0.5.4：Homebrew 已停止為 Intel macOS 產生 bottle，`brew install mpv` 改為從原始碼編譯 FFmpeg、deno 等整串依賴，超過 job 的 120 分鐘上限。
 
 每個平台另有 `-sources.tar` 對應原始碼集，見上方 2026-11-18 說明。以下段落中 WebView2、static CRT 等描述屬 Dioxus 版。
 
-每個架構有來源 manifest，列出 commit、profile、相依環境及下載檔 SHA-256；公開 Release 的 `SHA256SUMS` 涵蓋八個平台下載。Manifest 及其逐檔校驗保留在 Actions artifacts。下載採完整白名單核對，任何缺檔、混入額外檔案、來源不符、dirty checkout 或雜湊不符均禁止發佈。授權資料從同一 locked Cargo dependency graph 收集。Linux `.deb` 以 `dpkg-shlibdeps` 讀取實際 ELF 依賴，使用方式見 [Linux 套件說明](linux-package.txt)。
+每個架構有來源 manifest，列出 commit、profile、相依環境及下載檔 SHA-256；公開 Release 的 `SHA256SUMS` 涵蓋每個平台的下載與 `-sources.tar`。Manifest 及其逐檔校驗保留在 Actions artifacts。下載採完整白名單核對，任何缺檔、混入額外檔案、來源不符、dirty checkout 或雜湊不符均禁止發佈。授權資料從同一 locked Cargo dependency graph 收集。Linux `.deb` 以 `dpkg-shlibdeps` 讀取實際 ELF 依賴，使用方式見 [Linux 套件說明](linux-package.txt)。
 
 macOS DMG 和 ZIP 使用同一個已簽章的 App。打包器會驗證磁碟映像，唯讀掛載後確認「應用程式」捷徑指向 `/Applications` 並驗證 App 簽章，卸載成功後才交付兩種檔案。安裝步驟見 [macOS 發佈說明](macos-release.txt)。
 
@@ -73,7 +74,7 @@ private repo 的 404、權限／限流、網路、逾時或無效回應保持靜
 
 Actions → Desktop Release → Run workflow：
 
-- **verify**（預設）：選 `develop` 或 `main`，執行相同四架構測試／打包，產物保留於該 run 的 artifacts 14 天。完全不建立 tag 或 Release，適合修改建置流程後驗證。
+- **verify**（預設）：選 `develop` 或 `main`，執行相同的各平台測試／打包，產物保留於該 run 的 artifacts 14 天。完全不建立 tag 或 Release，適合修改建置流程後驗證。
 - **publish**：只准選已合併 Release PR 的 `main`，重跑未完成的發佈。不是繞過版本與分支檢查的入口。
 
 2026-10-20 初次 verify run 在分配 runner 前因帳戶付款／spending limit 被 GitHub 拒絕，沒有執行建置步驟。2026-10-22 使用者曾將 repo 改為 Public，四架構 verify 全部通過，Release PR 也已合併 main；之後因使用期間偶發卡頓，使用者改回 Private 並優先要求診斷版。未完成的正式發佈 run 已取消，尚無 v0.1.0 tag 或 Release；不將 verify 產物當成正式公開發佈。後續恢復發佈與原生 UI 驗收邊界見 [active plan](active/minimal-browser.md)。
@@ -237,3 +238,9 @@ main 已快轉整合回 `develop`，`develop` 改為 `0.6.0-dev.5`。依版號�
 在 macOS arm64 對 `1837d19` 檢查時，`git diff --check`、core、docs、tooling 189 項、lib／bin／multi_instance（415／121／10 項）與 Clippy `-D warnings` 通過；完整合成視窗探針組 29 項（含新增的警告頁全文載入與警告頁推文更新）中 27 項通過，inline 選單 `all` 與帳號動作為 0.5.1 以來的既有失敗。`cargo audit` 回報 4 項 0.5.4 發佈後才公布的漏洞：serde_json 1.0.154 的 RUSTSEC-2026-0649／0650／0659 與 p521 0.14.0 的 RUSTSEC-2026-0662，Cargo.lock 與 v0.5.4 相同，已發佈的 0.5.4 亦受影響。使用者選擇先更新再發佈，`a0cb17d` 只改為相容修正版 serde_json 1.0.157、p521 0.14.1（連帶 ecdsa 0.17.1）。
 
 對 `a0cb17d` 重跑時，`cargo audit` 為 0 項漏洞、22 項既有警告，`git diff --check`、core、docs、tooling 189 項、lib／bin／multi_instance（415／121／10 項）與 Clippy 通過；探針跑完前 7 項（article input／output、full load、paste、find、terminal find、terminal pages）皆通過後，依使用者要求停止本機探針，改由 Release PR 的四平台 CI 驗證。本機沒有 `actionlint`，記為未執行，workflow 自 0.5.1 未改動。實站 PTT 與 Windows 實機尚未驗收。輸出在 `.local/verification/release-0.5.5-prep/`（`a0cb17d`）與 `release-0.5.5-prep-1837d19/`。
+
+## 0.5.5 停止 Intel Mac 並恢復發佈（2026-12-10）
+
+依使用者要求不等本機探針跑完，Release PR [#17](https://github.com/yam276/PTTStella/pull/17) 的 Release PR policy 通過後，以一般 merge commit `a53f5f2a4b74452a9b0e8461a8a0a4c1542e4590` 合併，Git tree 與 `7507262` 相同。正式 [48511753204](https://github.com/yam276/PTTStella/actions/runs/48511753204) 的來源檢查、Windows x64、macOS arm64、Linux x64 測試與打包成功，macOS x64 卻在 `brew install mpv pkgconf` 停留 82 分鐘。0.5.4 同一步驟 41 秒、全部安裝 Intel bottle；Homebrew 公開 API 顯示 mpv 0.42.0_1、ffmpeg 9.1、deno 2.9.9、libplacebo 等 22 個依賴的新版只剩 arm64 與 Linux bottle，Intel runner 只能從原始碼編譯，會超過 120 分鐘上限。使用者決定自 0.5.5 起停止提供 Intel Mac 下載並沿用 0.5.5，因此在逾時前取消該 run（conclusion `cancelled`），publish 未執行，沒有建立 tag 或 Release，0.5.4 仍是 Latest。
+
+恢復內容：workflow 移除 `macos-15-intel`，`tooling/release.py` 的發佈白名單改為三個平台（9 個下載與 `-sources.tar`，連同 `SHA256SUMS` 共 10 個附件），README、macOS 安裝說明與 v0.5.5 說明註明 Intel Mac 最後一版是 0.5.4。新增 `docs/release-replacements/v0.5.5.json`，記錄原 main 提交與被取消的 run，由 develop → main 的 `release: v0.5.5` PR 恢復。這次 PR 不改 `Cargo.toml`，合併後的 push 不會觸發 `Desktop Release`，改以 workflow_dispatch 的 `publish` 模式在 main 執行；`prepare` 會再次核對取消紀錄、合併提交與沒有既有 tag／Release。本機 `bundle_release.py` 仍保留 macOS x64 打包能力，只是不再發佈。

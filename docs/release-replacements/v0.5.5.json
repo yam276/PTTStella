@@ -1,0 +1,6 @@
+{
+  "version": "0.5.5",
+  "previous_commit": "a53f5f2a4b74452a9b0e8461a8a0a4c1542e4590",
+  "cancelled_run": 48511753204,
+  "reason": "Resume the unpublished 0.5.5 release without the Intel Mac build: Homebrew stopped shipping Intel macOS bottles, so the macos-x64 job built mpv's dependencies from source and was cancelled before its timeout."
+}

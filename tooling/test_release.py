@@ -299,13 +299,14 @@ class PublicationTests(unittest.TestCase):
     def checksum(self, path):
         (self.root/(path.name+'.sha256')).write_text(release.digest(path)+'  '+path.name+'\n')
 
-    def test_complete_four_architecture_set_and_hashes_are_required(self):
+    def test_complete_platform_set_and_hashes_are_required(self):
         files = release.validate_assets(self.root, '0.1.0', COMMIT)
-        # Two downloads plus one corresponding-source set per platform.
-        self.assertEqual(len(files), 12)
-        self.assertEqual(sum(path.name.endswith('-sources.tar') for path in files), 4)
+        # Two downloads plus one corresponding-source set per platform; Intel Mac
+        # stopped at 0.5.4 when Homebrew dropped its bottles.
+        self.assertEqual(len(files), 9)
+        self.assertEqual(sum(path.name.endswith('-sources.tar') for path in files), 3)
         self.assertEqual({path.name for path in files if path.suffix == '.dmg'}, {
-            'PTTStella-0.1.0-macos-arm64.dmg', 'PTTStella-0.1.0-macos-x64.dmg',
+            'PTTStella-0.1.0-macos-arm64.dmg',
         })
         self.assertFalse(any(path.suffix == '.json' for path in files))
         (self.root/'private-settings.json').write_text('{}')
@@ -396,15 +397,15 @@ class PublicationTests(unittest.TestCase):
                 uploaded.append(path.name)
                 if path.name == 'SHA256SUMS':
                     lines = path.read_text().splitlines()
-                    self.assertEqual(len(lines), 12)
-                    self.assertEqual(sum(line.endswith('.dmg') for line in lines), 2)
+                    self.assertEqual(len(lines), 9)
+                    self.assertEqual(sum(line.endswith('.dmg') for line in lines), 1)
                     self.assertFalse(any('.json' in line for line in lines))
             return ''
         with patch.object(release, 'command', side_effect=command):
             result = release.publish(self.context, self.root, self.github)
-        self.assertEqual(result['assets'], 13)
+        self.assertEqual(result['assets'], 10)
         self.assertEqual(self.github.tag, COMMIT)
-        self.assertEqual(len(uploaded), 13)
+        self.assertEqual(len(uploaded), 10)
         self.assertFalse(any(name.endswith('.json') for name in uploaded))
         self.assertEqual(calls[-1][:3], ('gh', 'release', 'edit'))
         self.assertIn('--latest=true', calls[-1])
@@ -429,7 +430,7 @@ class PublicationTests(unittest.TestCase):
                 path.rename(assets/path.name)
         with patch.object(release, 'ROOT', source), patch.object(release, 'command', side_effect=command):
             result = release.publish(self.context, assets, self.github)
-        self.assertEqual(result['assets'], 13)
+        self.assertEqual(result['assets'], 10)
         self.assertEqual(observed[0][0], text)
         self.assertNotIn('--generate-notes', observed[0][1])
 
