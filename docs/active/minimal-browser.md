@@ -1,5 +1,9 @@
 # PTTStella 最簡 terminal 計畫
 
+## 2026-12-10 0.5.5 停止提供 Intel Mac
+
+0.5.5 正式 run 的 macOS x64 job 因 Homebrew 不再提供 Intel bottle，`brew install mpv` 改從原始碼編譯而卡住；依使用者決定取消該 run，自 0.5.5 起只發佈 Windows x64、macOS arm64、Linux x64，Intel Mac 停在 0.5.4。恢復發佈的細節見 [自動發佈](../releases.md)。
+
 ## 2026-12-10 推文更新與最後一頁經過警告頁
 
 接續上一項，使用者要求「更新推文」也支援警告頁。推文更新從結尾頁開始，經 Q 資訊框回到列表，重新進入第 1 頁，再以 `:N` 跳回舊尾段、PageDown 到新結尾。導覽工作在 worker 發布畫面前就讀取新畫面，原本只看畫面本身的分析，所以三處（開始、第 1 頁、跳回尾段）都認不出警告頁。

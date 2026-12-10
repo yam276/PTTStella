@@ -3,7 +3,9 @@ PTTStella macOS 安裝說明
 下載與安裝
 
 請從 https://github.com/yam276/PTTStella/releases/latest 取得正式版本。
-Apple Silicon（M 系列）選 arm64；Intel Mac 選 x64。不需要安裝 Rust 或 Python。
+請下載 arm64（Apple Silicon，M 系列）。不需要安裝 Rust 或 Python。
+Intel Mac 的最後一版是 0.5.4：
+https://github.com/yam276/PTTStella/releases/tag/v0.5.4
 
 使用 DMG：
 1. 按兩下 DMG，把 PTTStella.app 拖到視窗中的「應用程式」捷徑。
@@ -41,7 +43,9 @@ Homebrew 函式庫，授權與來源清單在 Contents/Resources/NativeRuntimeNo
 
 English
 
-Download arm64 for Apple Silicon or x64 for Intel. Open the DMG and drag
+Download arm64 for Apple Silicon. The last build for Intel Macs is 0.5.4:
+https://github.com/yam276/PTTStella/releases/tag/v0.5.4
+Open the DMG and drag
 PTTStella.app onto the Applications shortcut, or extract the ZIP and move the app
 to Applications. If using a DMG, eject the disk image before opening PTTStella
 from Applications. No Rust or Python installation is required.
