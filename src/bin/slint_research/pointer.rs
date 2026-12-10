@@ -345,6 +345,8 @@ pub fn hit(
             return Some(Hit::Navigate(Intent::Back));
         }
         if edges(context) {
+            // Inside the grid only the status row is End: a bottom band would
+            // cover the row above it, the last article, board or mail row.
             if cell.row == frame.rows - 1 {
                 return Some(Hit::Navigate(Intent::Last));
             }
@@ -358,6 +360,7 @@ pub fn hit(
                         false,
                     )
                 })
+                .filter(|intent| *intent == Intent::First)
             {
                 return Some(Hit::Navigate(intent));
             }
