@@ -1,5 +1,9 @@
 # PTTStella 最簡 terminal 計畫
 
+## 2026-12-10 0.5.5 已發佈
+
+[v0.5.5](https://github.com/yam276/PTTStella/releases/tag/v0.5.5) 已公開為 Latest，tag 指向 main `a8f9ae3`，下載涵蓋 Windows x64、macOS arm64、Linux x64。develop 改為 `0.6.0-dev.6`。警告頁全文／推文更新與列表最下面一列仍待實站驗收，紀錄見 [自動發佈](../releases.md)。
+
 ## 2026-12-10 0.5.5 停止提供 Intel Mac
 
 0.5.5 正式 run 的 macOS x64 job 因 Homebrew 不再提供 Intel bottle，`brew install mpv` 改從原始碼編譯而卡住；依使用者決定取消該 run，自 0.5.5 起只發佈 Windows x64、macOS arm64、Linux x64，Intel Mac 停在 0.5.4。恢復發佈的細節見 [自動發佈](../releases.md)。
