@@ -7,7 +7,7 @@ pub(in crate::connection) fn page(
     total: usize,
     origin: Option<&str>,
 ) -> Result<Vec<u8>, String> {
-    make_page(first, last, total, origin, false)
+    make_page(first, last, total, origin, false, false)
 }
 pub(in crate::connection) fn roles_page(
     first: usize,
@@ -15,14 +15,17 @@ pub(in crate::connection) fn roles_page(
     total: usize,
     origin: Option<&str>,
 ) -> Result<Vec<u8>, String> {
-    make_page(first, last, total, origin, true)
+    make_page(first, last, total, origin, true, false)
 }
+/// `notice` replaces the range report with pmore's warning for reader-
+/// dependent text, numbering the page as pmore does.
 fn make_page(
     first: usize,
     last: usize,
     total: usize,
     origin: Option<&str>,
     roles: bool,
+    notice: bool,
 ) -> Result<Vec<u8>, String> {
     let mut text = String::from("\x1b[0m\x1b[2J\x1b[H");
     for (row, line) in (first..=last).enumerate() {
@@ -58,21 +61,32 @@ fn make_page(
         text.push_str(&format!("\x1b[{};1H{body}", row + 1));
     }
     let percent = last * 100 / total;
-    text.push_str(&format!("\x1b[24;1H\x1b[30;47m\x1b[2K瀏覽 第 1/3 頁 ({percent}%) 目前顯示: 第 {first}~{last} 行 (y)回應(X)推文(h)說明\x1b[0m\x1b[24;80H"));
+    if notice {
+        // pmore's page number: (lineno + dispedlines / 2) / 22 + 1.
+        let lines = last - first + 1;
+        let pages = (total + 10) / 22 + 1;
+        let page = ((first - 1 + lines / 2) / 22 + 1).min(pages);
+        text.push_str(&format!("\x1b[24;1H\x1b[30;47m\x1b[2K瀏覽 第 {page}/{pages} 頁 ({percent}%) \x1b[1;37;41m ▲此頁內容會依閱讀者不同,原文未必有您的資料 \x1b[0m\x1b[24;80H"));
+    } else {
+        text.push_str(&format!("\x1b[24;1H\x1b[30;47m\x1b[2K瀏覽 第 1/3 頁 ({percent}%) 目前顯示: 第 {first}~{last} 行 (y)回應(X)推文(h)說明\x1b[0m\x1b[24;80H"));
+    }
     crate::encoding::encode(&text).map_err(|e| e.to_string())
 }
 fn information() -> Result<Vec<u8>, String> {
     crate::encoding::encode(&format!("\x1b[0m\x1b[2J\x1b[19;1H┌{}┐\x1b[20;1H│ 文章代碼(AID): \x1b[1m#00000101\x1b[0m (Stella) [ptt.cc] local\x1b[20;77H│\x1b[21;1H│ 文章網址: synthetic\x1b[21;77H│\x1b[22;1H│ 這一篇文章值 0 Ptt幣\x1b[22;77H│\x1b[23;1H└──────────────────────── [再按 Q 切換價格列表]  ─┘\x1b[24;1H\x1b[37;44m\x1b[2K 請按任意鍵繼續 \x1b[0m\x1b[24;80H","─".repeat(37))).map_err(|e|e.to_string())
 }
+/// `notice` serves every page after the opening one with pmore's warning
+/// footer, so each refresh step must place pages without a range report.
 pub(super) async fn run<S>(
     socket: &mut WebSocketStream<S>,
     origin: Option<&str>,
     roles: bool,
+    notice: bool,
 ) -> Result<(), String>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
-    let page = |first, last, total, origin| make_page(first, last, total, origin, roles);
+    let page = |first, last, total, origin| make_page(first, last, total, origin, roles, notice);
     let started = std::time::Instant::now();
     let mut stages = vec![(b"\x1b[6~".to_vec(), page(23, 45, 45, origin)?)];
     for (old_first, old_last, total) in [(23, 45, 48), (26, 48, 51)] {
@@ -231,7 +245,7 @@ pub(super) async fn cancel<S>(
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
-    let page = |first, last, total, origin| make_page(first, last, total, origin, roles);
+    let page = |first, last, total, origin| make_page(first, last, total, origin, roles, false);
     for (expected, response) in [
         (b"\x1b[6~".as_slice(), page(23, 45, 45, origin)?),
         (b"Q", information()?),

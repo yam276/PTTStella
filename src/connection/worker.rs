@@ -1102,7 +1102,9 @@ impl Session {
         }) {
             return Err(crate::msg!("navigation-job-cancelled"));
         }
-        let start = Flow::begin(&self.screen.frame(), target.clone(), Instant::now())?;
+        let frame = self.screen.frame();
+        let context = self.context_of(&frame);
+        let start = Flow::begin(&frame, &context, target.clone(), Instant::now())?;
         self.mouse.intervene();
         self.navigation_serial = self.navigation_serial.saturating_add(1);
         match start {
@@ -1160,7 +1162,7 @@ impl Session {
     }
 
     async fn advance_navigation(&mut self, now: Instant) {
-        let Some(job) = self.navigation_job.as_mut() else {
+        let Some(job) = self.navigation_job.as_ref() else {
             return;
         };
         if job.operation.generation != self.view.generation || job.epoch != self.view.input_epoch {
@@ -1172,9 +1174,14 @@ impl Session {
         {
             return;
         }
+        let frame = self.screen.frame();
+        let context = self.context_of(&frame);
+        let Some(job) = self.navigation_job.as_mut() else {
+            return;
+        };
         let serial = job.serial;
         let operation = job.operation;
-        match job.flow.observe(&self.screen.frame(), now) {
+        match job.flow.observe(&frame, &context, now) {
             Ok(navigation_job::Advance::Wait) => {}
             Ok(navigation_job::Advance::Send(bytes)) => {
                 let _ = self.send_navigation_step(&bytes).await;
@@ -1546,12 +1553,21 @@ impl Session {
         }
     }
 
-    /// The analysis of a current frame, with a notice page read through the
-    /// range inferred when it was published.
-    fn context_of(&self, frame: &crate::screen::Frame) -> Context {
+    /// The analysis of a frame, with a pmore notice page read through its
+    /// inferred range. The trail takes the settled current screen as soon as
+    /// any consumer looks, so automatic steps that run before `publish` see
+    /// the same answer the view will carry.
+    fn context_of(&mut self, frame: &crate::screen::Frame) -> Context {
+        let resolved = if frame.revision == self.screen.revision()
+            && self.screen.synchronized_since().is_none()
+        {
+            self.reading_trail.observe(self.view.generation, frame)
+        } else {
+            self.view.reading_notice
+        };
         crate::reading_notice::context(
             navigation::analyze(frame),
-            self.view.reading_notice,
+            resolved,
             self.view.generation,
             frame,
         )

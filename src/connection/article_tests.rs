@@ -521,3 +521,67 @@ async fn notice_pages_read_as_the_reader_with_ranges_inferred_from_each_page_dow
         CloseOutcome::Acknowledged
     );
 }
+
+#[tokio::test]
+async fn a_page_down_stopped_at_the_last_page_start_places_a_notice_end_page() {
+    // 50 lines: from 23~45, pmore's PageDown stops at line 28, the start of
+    // the full last page, and that page shows the notice footer.
+    let page = |first: usize, last: usize, footer: String| {
+        let mut text = String::from("\x1b[0m\x1b[2J");
+        for (row, line) in (first..=last).enumerate() {
+            text.push_str(&format!(
+                "\x1b[{};1HNotice synthetic line {line:04}",
+                row + 1
+            ));
+        }
+        text.push_str(&format!(
+            "\x1b[24;1H\x1b[30;47m\x1b[2K{footer}\x1b[0m\x1b[24;80H"
+        ));
+        crate::encoding::encode(&text).unwrap()
+    };
+    let notice = "\x1b[1;37;41m ▲此頁內容會依閱讀者不同,原文未必有您的資料 ";
+    let connection = Connection::start_fast_article_load_probe(
+        page(
+            1,
+            23,
+            " 瀏覽 第 1/3 頁 (46%) 目前顯示: 第 1~23 行 (y)回應(X)推文(h)說明".into(),
+        ),
+        vec![
+            page(23, 45, format!("瀏覽 第 2/3 頁 (90%) {notice}")),
+            page(28, 50, format!("瀏覽 第 3/3 頁 (100%) {notice}")),
+        ],
+    )
+    .unwrap();
+    connection.connect().unwrap();
+    let mut view = wait(&connection, |v| {
+        !v.output_pending && matches!(v.context(), Context::ArticleReading { first_line: 1, .. })
+    })
+    .await;
+    for expected in [(23, 45, 90), (28, 50, 100)] {
+        connection
+            .request_navigate(
+                view.stamp(),
+                crate::navigation::Intent::NextPage,
+                crate::navigation::Source::Button,
+            )
+            .unwrap()
+            .wait()
+            .await
+            .unwrap();
+        view = wait(&connection, |v| {
+            !v.output_pending
+                && v.context()
+                    == Context::ArticleReading {
+                        first_line: expected.0,
+                        last_line: expected.1,
+                        percent: expected.2,
+                    }
+        })
+        .await;
+        assert!(view.reading_notice.is_some());
+    }
+    assert_eq!(
+        connection.shutdown().await.unwrap(),
+        CloseOutcome::Acknowledged
+    );
+}

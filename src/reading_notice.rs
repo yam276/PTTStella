@@ -73,6 +73,9 @@ pub enum Step {
     /// pmore's PageDown, Ctrl+F and space (before the end) start the next
     /// page at the previous page's last line.
     PageDown,
+    /// pmore's `:` goto line, typed whole with Enter. It starts the page at
+    /// that line unless the line lies past the last page start.
+    Goto(usize),
 }
 
 pub fn step(bytes: &[u8]) -> Option<Step> {
@@ -80,6 +83,15 @@ pub fn step(bytes: &[u8]) -> Option<Step> {
         b"\x0c" | b"\x0c\x0c" => Some(Step::Redraw),
         b"\x1b[H" | b"\x1b[1~" | b"\x1bOH" | b"0" | b"g" => Some(Step::Home),
         b"\x1b[6~" | b"\x06" | b" " => Some(Step::PageDown),
+        // pmore reads at most seven characters for the line number.
+        [b':', digits @ .., b'\r'] if (1..=7).contains(&digits.len()) => {
+            std::str::from_utf8(digits)
+                .ok()
+                .filter(|digits| digits.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|digits| digits.parse().ok())
+                .filter(|line| *line > 0)
+                .map(Step::Goto)
+        }
         _ => None,
     }
 }
@@ -109,13 +121,31 @@ pub fn range(before: Before<'_>, step: Option<Step>, frame: &Frame) -> Option<(u
             if percent >= 100 || last <= first {
                 return None;
             }
-            // The previous last line starts the page. A capped move at the
-            // end lands earlier, so its rows do not line up here.
-            let start = line_start(previous, last - first)?;
-            if !(start..BODY_ROWS).all(|row| same_row(previous, row, frame, row - start)) {
+            // pmore moves dispedlines - 1 lines: the page starts at the
+            // previous last line, or earlier when the move stops at the last
+            // page start, which shows the end. Exactly one move must line the
+            // shared rows up; repeated text that fits two moves stays unknown.
+            let lines = last - first;
+            let mut moves = (1..=lines)
+                .filter(|moved| *moved == lines || notice.percent == 100)
+                .filter(|moved| {
+                    line_start(previous, *moved).is_some_and(|start| {
+                        (start..BODY_ROWS).all(|row| same_row(previous, row, frame, row - start))
+                    })
+                });
+            let moved = moves.next()?;
+            if moves.next().is_some() {
                 return None;
             }
-            last
+            first + moved
+        }
+        (Before::Reading(..), Some(Step::Goto(line))) => {
+            // mf_goto stops at the last page start, which always shows the
+            // end; before the end the page starts at the line itself.
+            if notice.percent >= 100 {
+                return None;
+            }
+            line
         }
     };
     let lines = shown_lines(frame, notice.percent)?;
@@ -179,6 +209,9 @@ pub struct Trail {
     generation: u64,
     observed: Option<u64>,
     anchor: Option<Anchor>,
+    /// The latest page this session confirmed at 100%, kept across lists so
+    /// a later goto to the same end can be matched row for row.
+    end: Option<(Frame, (usize, usize, u8))>,
     sent: Sent,
     resolved: Option<Resolved>,
 }
@@ -188,6 +221,7 @@ impl Default for Trail {
             generation: 0,
             observed: None,
             anchor: None,
+            end: None,
             sent: Sent::Nothing,
             resolved: None,
         }
@@ -201,6 +235,14 @@ impl Trail {
                 ..Self::default()
             };
         }
+    }
+    /// A goto that lands on the end is capped at the last page start, which
+    /// is known only when the page repeats this session's confirmed end
+    /// page row for row from the same line.
+    fn goto_end(&self, line: usize, frame: &Frame) -> Option<(usize, usize, u8)> {
+        let (end, known) = self.end.as_ref()?;
+        range(Before::Reading(end, *known), Some(Step::Redraw), frame)
+            .filter(|found| found.0 == line)
     }
     pub fn sent(&mut self, generation: u64, bytes: &[u8]) {
         self.session(generation);
@@ -230,6 +272,9 @@ impl Trail {
                 let waiting = !matches!(self.sent, Sent::Nothing | Sent::One(Step::Redraw))
                     && matches!(&self.anchor, Some(Anchor::Reading(_, known)) if *known == range);
                 if !waiting {
+                    if percent == &100 {
+                        self.end = Some((frame.clone(), range));
+                    }
                     self.anchor = Some(Anchor::Reading(frame.clone(), range));
                     self.sent = Sent::Nothing;
                 }
@@ -253,10 +298,17 @@ impl Trail {
                 let found = before.and_then(|before| match (before, self.sent) {
                     (Before::List, _) => range(before, None, frame),
                     (_, Sent::Nothing) => range(before, None, frame),
+                    (_, Sent::One(Step::Goto(line))) => {
+                        range(before, Some(Step::Goto(line)), frame)
+                            .or_else(|| self.goto_end(line, frame))
+                    }
                     (_, Sent::One(step)) => range(before, Some(step), frame),
                     (_, Sent::Other) => None,
                 });
                 self.sent = Sent::Nothing;
+                if let Some(found) = found.filter(|found| found.2 == 100) {
+                    self.end = Some((frame.clone(), found));
+                }
                 self.anchor = found.map(|range| Anchor::Reading(frame.clone(), range));
                 self.resolved = found.map(|(first_line, last_line, percent)| Resolved {
                     generation,

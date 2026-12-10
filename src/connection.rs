@@ -422,18 +422,24 @@ impl Connection {
         origin: Option<String>,
         cancelled: bool,
     ) -> Result<Self, String> {
-        Self::live_updates_probe(origin, cancelled, false)
+        Self::live_updates_probe(origin, cancelled, false, false)
     }
     pub fn start_live_updates_roles_probe(
         origin: Option<String>,
         cancelled: bool,
     ) -> Result<Self, String> {
-        Self::live_updates_probe(origin, cancelled, true)
+        Self::live_updates_probe(origin, cancelled, true, false)
+    }
+    /// The append case where every page after the opening one carries
+    /// pmore's notice footer instead of its range.
+    pub fn start_live_updates_notice_probe(origin: Option<String>) -> Result<Self, String> {
+        Self::live_updates_probe(origin, false, false, true)
     }
     fn live_updates_probe(
         origin: Option<String>,
         cancelled: bool,
         roles: bool,
+        notice: bool,
     ) -> Result<Self, String> {
         let initial = if roles {
             probe::password_page()?
@@ -446,6 +452,7 @@ impl Connection {
                 origin,
                 cancelled,
                 roles,
+                notice,
             },
         )?;
         connection.keep_alive(false)?;

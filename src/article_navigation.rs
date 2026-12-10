@@ -182,7 +182,17 @@ impl Open {
             }
     }
     pub fn observe(&mut self, frame: &Frame, now: Instant) -> Result<Advance, Error> {
-        let result = self.advance(frame, now);
+        self.observe_in(frame, &navigation::analyze(frame), now)
+    }
+    /// `context` is the connection's reading of `frame`, which also places a
+    /// pmore notice page; see `reading_notice`.
+    pub fn observe_in(
+        &mut self,
+        frame: &Frame,
+        context: &Context,
+        now: Instant,
+    ) -> Result<Advance, Error> {
+        let result = self.advance(frame, context, now);
         if result.is_err() || matches!(result, Ok(Advance::Reached(_))) {
             self.stage = Stage::Finished;
         }
@@ -193,7 +203,12 @@ impl Open {
         self.step_deadline = now + board::STEP_LIMIT;
         Advance::Send(bytes)
     }
-    fn advance(&mut self, frame: &Frame, now: Instant) -> Result<Advance, Error> {
+    fn advance(
+        &mut self,
+        frame: &Frame,
+        context: &Context,
+        now: Instant,
+    ) -> Result<Advance, Error> {
         if matches!(self.stage, Stage::Finished) {
             return Err(Error::Manual);
         }
@@ -238,7 +253,7 @@ impl Open {
             return Ok(self.send(Stage::Return(selected), b" ".to_vec(), now));
         }
         if matches!(
-            navigation::analyze(frame),
+            context,
             Context::ContinuePrompt | Context::CommandHelp { .. }
         ) || crate::login::prompt(frame).is_some()
             || crate::login::verification(frame).is_some()
@@ -295,12 +310,7 @@ impl Open {
                 }
                 Ok(self.send(Stage::Reading, b"\x1b[C".to_vec(), now))
             }
-            Stage::Reading
-                if matches!(
-                    navigation::analyze(frame),
-                    Context::ArticleReading { first_line: 1, .. }
-                ) =>
-            {
+            Stage::Reading if matches!(context, Context::ArticleReading { first_line: 1, .. }) => {
                 let rows = text::rows(frame).ok_or(Error::Identity)?;
                 if let Some(head) = &self.reentry_head {
                     // Only an owned refresh can use this path, after Q verified

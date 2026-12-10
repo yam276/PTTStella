@@ -326,15 +326,24 @@ pub fn with_probe(
                     }
                     let mixed = case.starts_with("mixed-");
                     let case = case.strip_prefix("mixed-").unwrap_or(&case);
-                    let start = if mixed {
-                        Connection::start_live_updates_roles_probe
+                    let origin = origin.map(|s| s.trim_end_matches('/').to_owned());
+                    // Explicit variant: pmore notice footers hide every later range.
+                    if std::env::var_os("PTTSTELLA_SLINT_UPDATES_NOTICE").is_some() {
+                        if mixed
+                            || case != "append"
+                            || std::env::var("PTTSTELLA_SLINT_UPDATES_NOTICE").as_deref() != Ok("1")
+                        {
+                            return Err("notice updates support only append with =1".into());
+                        }
+                        Connection::start_live_updates_notice_probe(origin)
                     } else {
-                        Connection::start_live_updates_probe
-                    };
-                    start(
-                        origin.map(|s| s.trim_end_matches('/').to_owned()),
-                        matches!(case, "cancel" | "blur"),
-                    )
+                        let start = if mixed {
+                            Connection::start_live_updates_roles_probe
+                        } else {
+                            Connection::start_live_updates_probe
+                        };
+                        start(origin, matches!(case, "cancel" | "blur"))
+                    }
                 } else if let Ok(case) = std::env::var("PTTSTELLA_SLINT_REPLIES_PROBE") {
                     match case.as_str() {
                         "1" | "native" => Connection::start_reply_navigation_probe(),

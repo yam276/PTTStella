@@ -346,3 +346,134 @@ fn trail_waits_under_the_old_range_and_refuses_unknown_keys_or_sessions() {
         assert_eq!(observe(&mut trail, generation, &after), None, "{keys:?}");
     }
 }
+
+#[test]
+fn a_page_down_stopped_at_the_last_page_start_is_placed_only_by_one_unique_overlap() {
+    let before = normal(&lines(23..=45), "2/3", 90, 23, 45);
+    let previous = Before::Reading(&before, (23, 45, 90));
+    // 48 lines: pmore stops at line 26, the start of the full last page.
+    let end = warning(&lines(26..=48), "3/3", 100, FAKE);
+    assert_eq!(
+        range(previous, Some(Step::PageDown), &end),
+        Some((26, 48, 100))
+    );
+    // Only the end can be a stopped move; before it the rows must start at 45.
+    let early = warning(&lines(26..=48), "3/3", 95, FAKE);
+    assert_eq!(range(previous, Some(Step::PageDown), &early), None);
+    // A short end page after an exact move still starts at the shared line.
+    let short = warning(&lines(45..=50), "3/3", 100, FAKE);
+    assert_eq!(
+        range(previous, Some(Step::PageDown), &short),
+        Some((45, 50, 100))
+    );
+    // Rows unrelated to the previous page fit no move.
+    let other = warning(&lines(100..=122), "3/3", 100, FAKE);
+    assert_eq!(range(previous, Some(Step::PageDown), &other), None);
+    // Rows that repeat across the whole overlap fit every move, so the start
+    // is not guessed.
+    let repeated = |range: std::ops::RangeInclusive<usize>| {
+        range
+            .map(|n| {
+                if n >= 20 {
+                    "重複".to_owned()
+                } else {
+                    format!("本文第 {n} 行")
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = normal(&repeated(23..=45), "2/3", 90, 23, 45);
+    let end = warning(&repeated(26..=48), "3/3", 100, FAKE);
+    assert_eq!(
+        range(
+            Before::Reading(&before, (23, 45, 90)),
+            Some(Step::PageDown),
+            &end
+        ),
+        None
+    );
+}
+
+#[test]
+fn goto_starts_at_its_line_before_the_end_and_repeats_only_a_confirmed_end() {
+    assert_eq!(step(b":23\r"), Some(Step::Goto(23)));
+    assert_eq!(step(b":1234567\r"), Some(Step::Goto(1_234_567)));
+    for bytes in [
+        b":0\r".as_slice(),
+        b":\r",
+        b":12345678\r",
+        b":2a\r",
+        b":23",
+        b":+3\r",
+    ] {
+        assert_eq!(step(bytes), None, "{bytes:?}");
+    }
+    let first = warning(&lines(1..=23), "1/3", 40, FAKE);
+    let reading = Before::Reading(&first, (1, 23, 40));
+    // Before the end mf_goto shows the line itself at the top.
+    let middle = warning(&lines(23..=45), "2/3", 90, FAKE);
+    assert_eq!(
+        range(reading, Some(Step::Goto(23)), &middle),
+        Some((23, 45, 90))
+    );
+    assert_eq!(
+        range(
+            reading,
+            Some(Step::Goto(23)),
+            &warning(&lines(23..=45), "3/3", 90, FAKE)
+        ),
+        None
+    );
+    // At the end the start may be capped, so range() alone never answers.
+    let end = warning(&lines(26..=48), "3/3", 100, FAKE);
+    assert_eq!(range(reading, Some(Step::Goto(26)), &end), None);
+    assert_eq!(range(Before::List, Some(Step::Goto(26)), &middle), None);
+
+    // The trail repeats the end it confirmed earlier, row for row, from the
+    // same line; a capped or changed end stays unknown.
+    let mut screen = Screen::new(80, 24).unwrap();
+    let mut trail = Trail::default();
+    let before = draw(&mut screen, &normal(&lines(23..=45), "2/3", 90, 23, 45));
+    assert_eq!(observe(&mut trail, 1, &before), None);
+    trail.sent(1, b"\x1b[6~");
+    let end = draw(&mut screen, &end);
+    assert_eq!(observe(&mut trail, 1, &end), Some((26, 48, 100)));
+    let mut list = Screen::new(80, 24).unwrap();
+    list.feed(
+        &encoding::encode(
+            serde_json::from_str::<serde_json::Value>(include_str!(
+                "../tests/fixtures/navigation.json"
+            ))
+            .unwrap()["list"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap(),
+    );
+    let list = list.frame();
+    // Each case reopens the article from the list, as an owned refresh does.
+    for (line, shown, expected) in [
+        (26, lines(26..=48), Some((26, 48, 100))),
+        (27, lines(26..=48), None),
+        (26, lines(25..=47), None),
+        (26, lines(26..=48), Some((26, 48, 100))),
+    ] {
+        let opened = draw(&mut screen, &list);
+        assert_eq!(observe(&mut trail, 1, &opened), None);
+        trail.sent(1, b"\x1b[C");
+        let head = draw(&mut screen, &first);
+        assert_eq!(observe(&mut trail, 1, &head), Some((1, 23, 40)));
+        trail.sent(1, format!(":{line}\r").as_bytes());
+        let tail = draw(&mut screen, &warning(&shown, "3/3", 100, FAKE));
+        assert_eq!(observe(&mut trail, 1, &tail), expected, "{line}");
+    }
+    // A new session forgets the end.
+    let opened = draw(&mut screen, &list);
+    assert_eq!(observe(&mut trail, 2, &opened), None);
+    trail.sent(2, b"\x1b[C");
+    let head = draw(&mut screen, &first);
+    assert_eq!(observe(&mut trail, 2, &head), Some((1, 23, 40)));
+    trail.sent(2, b":26\r");
+    let tail = draw(&mut screen, &warning(&lines(26..=48), "3/3", 100, FAKE));
+    assert_eq!(observe(&mut trail, 2, &tail), None);
+}

@@ -85,7 +85,14 @@ pub enum Advance {
     Reached(Destination),
 }
 impl Flow {
-    pub fn begin(frame: &Frame, target: Destination, now: Instant) -> Result<Start, String> {
+    /// `context` is the connection's reading of `frame`; it differs from the
+    /// frame's own analysis only on a placed pmore notice page.
+    pub fn begin(
+        frame: &Frame,
+        context: &crate::navigation::Context,
+        target: Destination,
+        now: Instant,
+    ) -> Result<Start, String> {
         match target {
             Destination::Board { board } => {
                 match board_navigation::Switch::begin(frame, board, now)
@@ -122,8 +129,9 @@ impl Flow {
                 })
             }
             Destination::Refresh { board, head } => {
-                let (flow, bytes) = crate::article_refresh::Refresh::begin(frame, board, head, now)
-                    .map_err(|e| e.to_string())?;
+                let (flow, bytes) =
+                    crate::article_refresh::Refresh::begin_in(frame, context, board, head, now)
+                        .map_err(|e| e.to_string())?;
                 Ok(Start::Run {
                     flow: Self::Refresh(Box::new(flow)),
                     bytes,
@@ -152,7 +160,12 @@ impl Flow {
             Self::Refresh(_) => article_navigation::Error::Timeout.to_string(),
         }
     }
-    pub fn observe(&mut self, frame: &Frame, now: Instant) -> Result<Advance, String> {
+    pub fn observe(
+        &mut self,
+        frame: &Frame,
+        context: &crate::navigation::Context,
+        now: Instant,
+    ) -> Result<Advance, String> {
         match self {
             Self::Board(flow) => Ok(match flow.observe(frame, now).map_err(|e| e.to_string())? {
                 board_navigation::Advance::Wait => Advance::Wait,
@@ -161,24 +174,30 @@ impl Flow {
                     Advance::Reached(Destination::Board { board })
                 }
             }),
-            Self::Article(flow) => {
-                Ok(match flow.observe(frame, now).map_err(|e| e.to_string())? {
+            Self::Article(flow) => Ok(
+                match flow
+                    .observe_in(frame, context, now)
+                    .map_err(|e| e.to_string())?
+                {
                     article_navigation::Advance::Wait => Advance::Wait,
                     article_navigation::Advance::Send(bytes) => Advance::Send(bytes),
                     article_navigation::Advance::Reached(target) => {
                         Advance::Reached(Destination::Article(target))
                     }
-                })
-            }
-            Self::Refresh(flow) => {
-                Ok(match flow.observe(frame, now).map_err(|e| e.to_string())? {
+                },
+            ),
+            Self::Refresh(flow) => Ok(
+                match flow
+                    .observe_in(frame, context, now)
+                    .map_err(|e| e.to_string())?
+                {
                     article_navigation::Advance::Wait => Advance::Wait,
                     article_navigation::Advance::Send(bytes) => Advance::Send(bytes),
                     article_navigation::Advance::Reached(target) => {
                         Advance::Reached(Destination::Article(target))
                     }
-                })
-            }
+                },
+            ),
         }
     }
 }
