@@ -449,3 +449,71 @@ fn blank_sides_of_an_expanded_image_navigate_like_the_rows_beside_them() {
     // The top band stays Home across the whole row, gap or not.
     assert_eq!(at((100., 10.)), Some(Intent::First));
 }
+#[test]
+fn list_end_is_the_status_row_and_the_row_above_keeps_its_item() {
+    // 2026-12-10: the grid's bottom band made the last article row End.
+    for (name, cols) in [
+        ("list_dense", [17, 30, 79]),
+        ("list_edge_cases", [17, 30, 79]),
+        ("boards_caption", [10, 30, 79]),
+        ("boards_reading", [10, 30, 79]),
+    ] {
+        for col in cols {
+            assert_eq!(
+                target(name, point(col, 22)),
+                Some(Hit::Navigate(Intent::Open { row: 22 })),
+                "{name} {col}"
+            );
+            assert_eq!(
+                target(name, point(col, 23)),
+                Some(Hit::Navigate(Intent::Last)),
+                "{name} {col}"
+            );
+        }
+    }
+    // No cell above the status row is End, also when a grid row is shorter
+    // than the 16 px band and the grid fills the window.
+    let tight = Geometry {
+        size: Size {
+            width: 480,
+            height: 288,
+        },
+        left: 0.,
+        top: 0.,
+        width: 480.,
+        height: 288.,
+        dpi: 1.,
+    };
+    let data: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/fixtures/navigation.json")).unwrap();
+    for name in data
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|name| *name != "source")
+    {
+        let frame = fixture(name);
+        let context = navigation::analyze(&frame);
+        for geometry in [geometry(), tight] {
+            let (width, height) = (
+                geometry.size.width as f32 / 80.,
+                geometry.size.height as f32 / 24.,
+            );
+            for row in 0..frame.rows - 1 {
+                for share in [0.05, 0.5, 0.95] {
+                    for col in [0, 17, 60] {
+                        let point = (
+                            geometry.left + (col as f32 + 0.5) * width,
+                            geometry.top + (row as f32 + share) * height,
+                        );
+                        assert_ne!(
+                            hit(&context, &[], &frame, geometry, point, true),
+                            Some(Hit::Navigate(Intent::Last)),
+                            "{name} {col}/{row} {share}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

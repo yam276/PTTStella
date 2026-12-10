@@ -58,6 +58,9 @@ pub struct View {
     pub destination: NavigationProgress,
     pub board_visit: Option<crate::recent_boards::BoardVisit>,
     pub frame: Frame,
+    /// The inferred range of a reader page whose footer hides it; see
+    /// `reading_notice`. Valid only for this generation and frame revision.
+    pub reading_notice: Option<crate::reading_notice::Resolved>,
     pub generation: u64,
     pub phase: Phase,
     pub message: String,
@@ -74,7 +77,12 @@ impl View {
                 reason: crate::navigation::UnknownReason::Incomplete,
             }
         } else {
-            crate::navigation::analyze(&self.frame)
+            crate::reading_notice::context(
+                crate::navigation::analyze(&self.frame),
+                self.reading_notice,
+                self.generation,
+                &self.frame,
+            )
         }
     }
     pub fn stamp(&self) -> Stamp {
@@ -244,6 +252,7 @@ impl Connection {
             destination: NavigationProgress::Idle,
             board_visit: None,
             frame: screen.frame(),
+            reading_notice: None,
             generation: 0,
             phase: Phase::Disconnected,
             message: crate::msg!("status-offline"),
@@ -413,18 +422,24 @@ impl Connection {
         origin: Option<String>,
         cancelled: bool,
     ) -> Result<Self, String> {
-        Self::live_updates_probe(origin, cancelled, false)
+        Self::live_updates_probe(origin, cancelled, false, false)
     }
     pub fn start_live_updates_roles_probe(
         origin: Option<String>,
         cancelled: bool,
     ) -> Result<Self, String> {
-        Self::live_updates_probe(origin, cancelled, true)
+        Self::live_updates_probe(origin, cancelled, true, false)
+    }
+    /// The append case where every page after the opening one carries
+    /// pmore's notice footer instead of its range.
+    pub fn start_live_updates_notice_probe(origin: Option<String>) -> Result<Self, String> {
+        Self::live_updates_probe(origin, false, false, true)
     }
     fn live_updates_probe(
         origin: Option<String>,
         cancelled: bool,
         roles: bool,
+        notice: bool,
     ) -> Result<Self, String> {
         let initial = if roles {
             probe::password_page()?
@@ -437,6 +452,7 @@ impl Connection {
                 origin,
                 cancelled,
                 roles,
+                notice,
             },
         )?;
         connection.keep_alive(false)?;

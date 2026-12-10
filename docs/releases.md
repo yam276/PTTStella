@@ -223,3 +223,17 @@ main 已快轉整合回 `develop`，`develop` 改為 `0.6.0-dev.4`。依版號�
 使用者要求發佈 0.5.4。`develop` 自 0.5.3 起的使用者可見修正：網頁閱讀捲動時，捲軸、推文側標、正文、展開圖片與展圖箭頭在同一次繪製一起移動，留在可視範圍的列與圖片不重設 model，renderer 沿用已上傳的影像（`d3a7804`）；展圖箭頭、展開後的勾號與設定下拉選單箭頭改為向量路徑，Windows 不再顯示方框（`a7b81f7`）。`9350aeb` 把 `Cargo.toml`／`Cargo.lock`、README、版本與狀態徽章改為正式版 `0.5.4`，新增 [v0.5.4 release notes](release-notes/v0.5.4.md)。依版號清理規則，改版號後先以 `cargo clean -p pttstella` 清掉 0.6.0-dev.4 的本 crate dev 產物（Cargo 回報 4183 個檔案、8.2 GiB；release profile 無產物），第三方依賴快取保留。
 
 發佈前在 macOS arm64 對 `9350aeb` 檢查：`git diff --check`、core、docs、tooling 189 項、lib／bin／multi_instance（403／120／10 項）與 Clippy `-D warnings` 通過；`cargo audit` 為 0 項漏洞、19 項既有警告；本機沒有 `actionlint`，記為未執行，workflow 自 0.5.1 未改動。完整合成視窗探針組 27 項中 25 項通過，文章換篇探針本次通過；inline 選單 `all` 與帳號動作為 0.5.1 以來的既有失敗。Windows 實機的捲動手感與箭頭外觀尚未驗收。輸出在 `.local/verification/release-0.5.4-prep/`。
+
+## 0.5.4 發佈結果（2026-12-06）
+
+Release PR [#16](https://github.com/yam276/PTTStella/pull/16) 的 [verify run 47540175740](https://github.com/yam276/PTTStella/actions/runs/47540175740)（`afac662`）第一次嘗試中，macOS arm64 的 tooling 測試 `test_real_disclaimed_root_forked_child_and_decoy_are_attributed_and_reaped` 讀到空的子程序 pid 檔而失敗：測試子程序用 `write_text` 先建立檔案再寫入，輪詢看到檔案存在就讀取，屬測試本身的競態，與本版產品改動無關；只重跑失敗 job 的第二次嘗試四平台通過，Release PR policy 亦通過。之後以一般 merge commit `cba74254ce38af4d3d427d6d67aebc440bd57beb` 合併，其 Git tree 與 `afac662` 相同。正式 [47547872675](https://github.com/yam276/PTTStella/actions/runs/47547872675) 第一次嘗試即通過來源驗證、四平台打包與發佈，建立指向該合併提交的 `v0.5.4` tag 及 Latest Release，公開 Windows Setup／portable ZIP、兩個 macOS 的 DMG／ZIP、Linux DEB／tar.gz、各平台 `-sources.tar` 與 `SHA256SUMS`；`SHA256SUMS` 與 GitHub 記錄的 12 個 asset digest 一致，公開說明使用 v0.5.4 中英文件。
+
+main 已快轉整合回 `develop`，`develop` 改為 `0.6.0-dev.5`。依版號清理規則，改版號後以 `cargo clean -p pttstella` 清掉 0.5.4 的本 crate dev 產物（Cargo 回報 6582 個檔案、7.9 GiB；release profile 無產物），第三方依賴快取保留。Windows 實機的捲動手感與箭頭外觀待使用者確認；tooling 測試競態於 `develop` 另行修正。
+
+## 0.5.5 發佈準備（2026-12-10）
+
+使用者要求發佈 0.5.5。`develop` 自 0.5.4 起的使用者可見修正：看板、文章與信件列表滿頁時最下面一列可點開，格線內只有狀態列是 End（`834cca2`）；pmore 把頁尾行號換成「此頁內容會依閱讀者不同」等警告的頁面，由 connection worker 依送鍵與重疊列推算行號，全文載入、推文更新與 AID 開啟都能經過（`0b2619e`、`735c8b2`）。另有 tooling 測試競態修正（`b3f0905`）。`1837d19` 把 `Cargo.toml`／`Cargo.lock`、README、版本與狀態徽章改為正式版 `0.5.5`，新增 [v0.5.5 release notes](release-notes/v0.5.5.md)。依版號清理規則，改版號後先以 `cargo clean -p pttstella` 清掉 0.6.0-dev.5 的本 crate 產物（Cargo 回報 19738 個檔案、16.6 GiB，實際可用空間增加約 10.7 GiB；release profile 無產物），第三方依賴快取保留。
+
+在 macOS arm64 對 `1837d19` 檢查時，`git diff --check`、core、docs、tooling 189 項、lib／bin／multi_instance（415／121／10 項）與 Clippy `-D warnings` 通過；完整合成視窗探針組 29 項（含新增的警告頁全文載入與警告頁推文更新）中 27 項通過，inline 選單 `all` 與帳號動作為 0.5.1 以來的既有失敗。`cargo audit` 回報 4 項 0.5.4 發佈後才公布的漏洞：serde_json 1.0.154 的 RUSTSEC-2026-0649／0650／0659 與 p521 0.14.0 的 RUSTSEC-2026-0662，Cargo.lock 與 v0.5.4 相同，已發佈的 0.5.4 亦受影響。使用者選擇先更新再發佈，`a0cb17d` 只改為相容修正版 serde_json 1.0.157、p521 0.14.1（連帶 ecdsa 0.17.1）。
+
+對 `a0cb17d` 重跑時，`cargo audit` 為 0 項漏洞、22 項既有警告，`git diff --check`、core、docs、tooling 189 項、lib／bin／multi_instance（415／121／10 項）與 Clippy 通過；探針跑完前 7 項（article input／output、full load、paste、find、terminal find、terminal pages）皆通過後，依使用者要求停止本機探針，改由 Release PR 的四平台 CI 驗證。本機沒有 `actionlint`，記為未執行，workflow 自 0.5.1 未改動。實站 PTT 與 Windows 實機尚未驗收。輸出在 `.local/verification/release-0.5.5-prep/`（`a0cb17d`）與 `release-0.5.5-prep-1837d19/`。

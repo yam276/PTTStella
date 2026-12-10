@@ -160,9 +160,12 @@ class NativeAccountingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             child_file = directory / 'child.txt'
+            # Rename into place so the poll below never sees a created but still empty file.
+            staged = directory / 'child.partial'
             script = (
                 'import os,time,pathlib; pid=os.fork(); '
-                'time.sleep(1.5) if pid==0 else pathlib.Path(' + repr(str(child_file)) + ').write_text(str(pid)); '
+                'time.sleep(1.5) if pid==0 else (pathlib.Path(' + repr(str(staged)) + ').write_text(str(pid)), '
+                'os.replace(' + repr(str(staged)) + ', ' + repr(str(child_file)) + ')); '
                 'os._exit(0) if pid==0 else os.waitpid(pid,0)'
             )
             parent = api.spawn([sys.executable, '-c', script], dict(os.environ), directory / 'parent.log', cwd=directory)

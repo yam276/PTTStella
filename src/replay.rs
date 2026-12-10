@@ -88,20 +88,25 @@ pub fn parity_display_profile() -> crate::settings::DisplayProfile {
 
 // Shared self-authored synthetic reading workload for both native hosts.
 pub fn full_load_page(page: usize, origin: Option<&str>) -> Result<Vec<u8>, String> {
-    reading_load_page(page, 20, false, origin)
+    reading_load_page(page, 20, false, false, origin)
+}
+/// The same article where pages 3, 4 and the last one show pmore's warning
+/// for reader-dependent text instead of their range, as for ESC*s.
+pub fn full_load_notice_page(page: usize, origin: Option<&str>) -> Result<Vec<u8>, String> {
+    reading_load_page(page, 20, false, matches!(page, 3 | 4 | 20), origin)
 }
 pub fn long_load_page(page: usize, origin: Option<&str>) -> Result<Vec<u8>, String> {
-    reading_load_page(page, 38, true, origin)
+    reading_load_page(page, 38, true, false, origin)
 }
 pub fn segmented_load_page(page: usize) -> Result<Vec<u8>, String> {
-    reading_load_page(page, 190, false, Some("http://127.0.0.1:9"))
+    reading_load_page(page, 190, false, false, Some("http://127.0.0.1:9"))
 }
 pub fn native_article_input_page(page: usize) -> Result<Vec<u8>, String> {
-    reading_load_page(page, 2, false, Some("http://127.0.0.1:9"))
+    reading_load_page(page, 2, false, false, Some("http://127.0.0.1:9"))
 }
 /// Complete self-authored page: interactive probes must not need preload keys.
 pub fn native_article_interaction_page() -> Result<Vec<u8>, String> {
-    reading_load_page(1, 1, false, Some("http://127.0.0.1:9"))
+    reading_load_page(1, 1, false, false, Some("http://127.0.0.1:9"))
 }
 /// Complete page with visible split Chinese, a masked reply and concealed ink.
 pub fn native_article_find_page() -> Result<Vec<u8>, String> {
@@ -139,6 +144,7 @@ fn reading_load_page(
     page: usize,
     total: usize,
     reset_ink: bool,
+    notice: bool,
     origin: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     if page == 0 || page > total {
@@ -173,7 +179,18 @@ fn reading_load_page(
         };
         text.push_str(&format!("\x1b[{};1H{ink}{body}", row + 1));
     }
-    text.push_str(&format!("\x1b[24;1H\x1b[30;47m 瀏覽 第 {page}/{total} 頁 ({}%) 目前顯示: 第 {first}~{} 行 (y)回應(X)推文(h)說明\x1b[0m\x1b[24;80H",page*100/total,first+22));
+    let detail = if notice {
+        "\x1b[1;37;41m ▲此頁內容會依閱讀者不同,原文未必有您的資料 ".to_owned()
+    } else {
+        format!(
+            "目前顯示: 第 {first}~{} 行 (y)回應(X)推文(h)說明",
+            first + 22
+        )
+    };
+    text.push_str(&format!(
+        "\x1b[24;1H\x1b[30;47m 瀏覽 第 {page}/{total} 頁 ({}%) {detail}\x1b[0m\x1b[24;80H",
+        page * 100 / total
+    ));
     encoding::encode(&text).map_err(|e| e.to_string())
 }
 

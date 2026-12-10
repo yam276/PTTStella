@@ -326,15 +326,24 @@ pub fn with_probe(
                     }
                     let mixed = case.starts_with("mixed-");
                     let case = case.strip_prefix("mixed-").unwrap_or(&case);
-                    let start = if mixed {
-                        Connection::start_live_updates_roles_probe
+                    let origin = origin.map(|s| s.trim_end_matches('/').to_owned());
+                    // Explicit variant: pmore notice footers hide every later range.
+                    if std::env::var_os("PTTSTELLA_SLINT_UPDATES_NOTICE").is_some() {
+                        if mixed
+                            || case != "append"
+                            || std::env::var("PTTSTELLA_SLINT_UPDATES_NOTICE").as_deref() != Ok("1")
+                        {
+                            return Err("notice updates support only append with =1".into());
+                        }
+                        Connection::start_live_updates_notice_probe(origin)
                     } else {
-                        Connection::start_live_updates_probe
-                    };
-                    start(
-                        origin.map(|s| s.trim_end_matches('/').to_owned()),
-                        matches!(case, "cancel" | "blur"),
-                    )
+                        let start = if mixed {
+                            Connection::start_live_updates_roles_probe
+                        } else {
+                            Connection::start_live_updates_probe
+                        };
+                        start(origin, matches!(case, "cancel" | "blur"))
+                    }
                 } else if let Ok(case) = std::env::var("PTTSTELLA_SLINT_REPLIES_PROBE") {
                     match case.as_str() {
                         "1" | "native" => Connection::start_reply_navigation_probe(),
@@ -403,9 +412,14 @@ pub fn with_probe(
             ),
             Probe::ArticleFull | Probe::ArticleLong => {
                 let long = probe == Probe::ArticleLong;
+                // Explicit variant: pmore notice footers hide three page ranges.
+                let notice = std::env::var_os("PTTSTELLA_READING_PROBE_NOTICE").as_deref()
+                    == Some(std::ffi::OsStr::new("1"));
                 let page = |n| {
                     if long {
                         pttstella::replay::long_load_page(n, Some("http://127.0.0.1:9"))
+                    } else if notice {
+                        pttstella::replay::full_load_notice_page(n, Some("http://127.0.0.1:9"))
                     } else {
                         pttstella::replay::full_load_page(n, Some("http://127.0.0.1:9"))
                     }

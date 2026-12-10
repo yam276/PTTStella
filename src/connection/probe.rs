@@ -53,6 +53,7 @@ pub(super) enum Scenario {
         origin: Option<String>,
         cancelled: bool,
         roles: bool,
+        notice: bool,
     },
     ArticleStall,
     ArticleBackDuringLoad,
@@ -927,9 +928,9 @@ pub(super) async fn serve(
         }
         if matches!(scenario,Scenario::BookmarkList) {return live_updates::bookmark_list(&mut socket).await;}
         if let Scenario::BookmarkArchive { headerless } = scenario {return live_updates::bookmark(&mut socket, headerless).await;}
-        if let Scenario::LiveUpdates {origin,cancelled,roles} = scenario {
+        if let Scenario::LiveUpdates {origin,cancelled,roles,notice} = scenario {
             if roles {socket.send(Message::Binary(live_updates::roles_page(1,23,45,origin.as_deref())?.into())).await.map_err(|e|e.to_string())?;}
-            return if cancelled {live_updates::cancel(&mut socket,origin.as_deref(),roles).await}else{live_updates::run(&mut socket,origin.as_deref(),roles).await};
+            return if cancelled {live_updates::cancel(&mut socket,origin.as_deref(),roles).await}else{live_updates::run(&mut socket,origin.as_deref(),roles,notice).await};
         }
         if matches!(scenario,Scenario::ArticleStall) {
             let first=socket.next().await;

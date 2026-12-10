@@ -190,6 +190,7 @@ mod tests {
             mouse: Default::default(),
             output_pending: false,
             frame: screen.frame(),
+            reading_notice: None,
             generation: 7,
             input_epoch: 2,
             input_pending: false,

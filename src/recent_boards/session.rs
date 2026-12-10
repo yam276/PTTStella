@@ -150,6 +150,7 @@ mod tests {
             site: crate::sites::Target::default(),
             mouse: crate::mouse::input::Snapshot::default(),
             frame: screen.frame(),
+            reading_notice: None,
             output_pending: false,
             generation: 7,
             input_epoch: 0,

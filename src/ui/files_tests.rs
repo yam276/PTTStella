@@ -71,6 +71,7 @@ fn snapshot() -> (
         mouse: pttstella::mouse::input::Snapshot::default(),
         output_pending: false,
         frame: Screen::new(80, 24).unwrap().frame(),
+        reading_notice: None,
         generation: 7,
         input_epoch: 0,
         input_pending: false,
